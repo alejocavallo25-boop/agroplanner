@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgroPlanner para asesores agronómicos</title>
+<meta name="description" content="Todos los campos de tus clientes en una sola cuenta: entrás a cada uno, cargás, recetás y le dejás el informe con tu firma.">
+<link rel="icon" href="assets/img/icon-192.png">
+<link rel="preload" href="assets/fonts/anton-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
+<style>
+/* Anton (OFL, assets/fonts/OFL.txt): la escena mide el glifo de la L, por eso font-display:block. */
+@font-face{font-family:"Anton";src:url("assets/fonts/anton-latin-400.woff2") format("woff2");font-weight:400;font-style:normal;font-display:block}
+
+/* Tokens de assets/css/style.css: debajo de la escena, la página se parece a la app. */
+:root{
+  --n-0:oklch(1 0 0);--n-25:oklch(0.985 0.004 150);--n-50:oklch(0.968 0.006 150);--n-100:oklch(0.940 0.007 150);
+  --n-200:oklch(0.895 0.008 150);--n-300:oklch(0.820 0.009 150);--n-600:oklch(0.460 0.012 150);--n-700:oklch(0.360 0.012 150);--n-900:oklch(0.240 0.012 150);
+  --g-500:oklch(0.520 0.100 150);--g-600:oklch(0.420 0.100 150);--g-700:oklch(0.340 0.090 150);--g-soft:oklch(0.520 0.100 150 / .10);
+  --danger:oklch(0.450 0.160 28);--danger-soft:oklch(0.450 0.160 28 / .10);
+  --font-body:'Public Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-display:'Newsreader',Georgia,'Times New Roman',serif;
+  /* los de la escena (portfolio) */
+  --agro:#7bd77f;--ink:#f6f3f0;--ink-2:#c9c4cf;
+  --anton:"Anton",Impact,Haettenschweiler,"Arial Narrow Bold",sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+  --gutter:clamp(1.15rem,4.5vw,3.5rem);
+  --e:cubic-bezier(.16,1,.3,1);
+  --wrap:1160px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-body);background:var(--n-50);color:var(--n-900);line-height:1.6;font-size:17px;-webkit-font-smoothing:antialiased}
+a{color:var(--g-600)}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 24px}
+.num{font-variant-numeric:tabular-nums}
+h2,h3{font-family:var(--font-display);font-weight:500;line-height:1.1;letter-spacing:-.01em}
+h2{font-size:clamp(2rem,4vw,3.1rem);margin-bottom:16px}
+h3{font-size:1.4rem;margin-bottom:8px}
+p{color:var(--n-700)}
+.lead{font-size:1.18rem;color:var(--n-700);max-width:38em}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;border-radius:10px;font:600 1rem var(--font-body);text-decoration:none;border:0;cursor:pointer;transition:background-color .15s,border-color .15s,transform .2s var(--e)}
+.btn-primary{background:var(--g-600);color:var(--n-0)}
+.btn-primary:hover{background:var(--g-700)}
+.btn-ghost{border:1px solid var(--n-300);color:var(--n-900);background:var(--n-0)}
+.btn-ghost:hover{border-color:var(--n-600)}
+:focus-visible{outline:3px solid oklch(0.420 0.100 150 / .5);outline-offset:3px}
+
+/* ========= Barra fija: clara sobre la escena oscura, normal después ========= */
+.top{position:fixed;inset:0 0 auto;z-index:50;transition:background-color .3s,border-color .3s}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:64px;max-width:none;padding:0 var(--gutter)}
+/* Marca: la hoja y el nombre, igual que el menú lateral de la app (sidebar.php) */
+.marca{font-family:var(--font-body);font-size:1.4rem;font-weight:800;letter-spacing:-.01em;color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
+.marca svg{width:28px;height:28px;fill:var(--agro);flex:none}
+.top nav{display:flex;gap:4px;align-items:center}
+.top nav a{text-decoration:none;color:var(--ink-2);font-size:.93rem;padding:10px 12px;border-radius:8px}
+.top nav a:hover{color:var(--ink)}
+.top nav .btn{min-height:40px;padding:0 16px;font-size:.92rem;background:var(--agro);color:#06170b}
+.top.claro{background:oklch(1 0 0 / .92);border-bottom:1px solid var(--n-200);backdrop-filter:blur(8px)}
+.top.claro .marca{color:var(--n-900)}
+.top.claro .marca svg{fill:var(--g-600)}
+.top.claro nav a{color:var(--n-700)}
+.top.claro nav a:hover{color:var(--n-900);background:var(--n-50)}
+.top.claro nav .btn{background:var(--g-600);color:var(--n-0)}
+@media (max-width:820px){.top nav a:not(.btn){display:none}}
+
+/* ========= La escena (la misma del portfolio, con el texto para asesores) ========= */
+.ag-rail{height:430svh;position:relative;--g:var(--agro);color:var(--ink)}
+.ag-stage{position:sticky;top:0;height:100svh;overflow:hidden;background:#071009;perspective:1400px;--mz:1;--dim:0;--tb:0;--ph:0;--pinOut:1}
+.ag-map{position:absolute;left:50%;top:50%;width:max(130vw,202svh);aspect-ratio:2796/1800;will-change:transform;
+  transform:translate(calc(-50% + var(--shift,13vw)),-50%) scale(var(--mz))}
+.ag-map img{width:100%;height:100%;display:block}
+.ag-dim{position:absolute;inset:0;background:linear-gradient(100deg,rgba(4,14,7,.96) 18%,rgba(4,14,7,.72) 60%,rgba(4,14,7,.6));opacity:var(--dim);pointer-events:none}
+.ag-low{position:absolute;inset:auto 0 0;height:50%;background:linear-gradient(to top,rgba(3,10,5,.88),transparent);pointer-events:none}
+.pin{position:absolute;left:var(--x);top:var(--y);width:0;height:0;opacity:calc(var(--pop,0) * var(--pinOut));transform:scale(calc(1 / var(--mz)))}
+.pin::before{content:"";position:absolute;left:-7px;top:-7px;width:14px;height:14px;border-radius:50%;background:var(--g);
+  box-shadow:0 0 0 3px rgba(4,14,7,.75),0 0 22px 5px var(--g);transform:scale(var(--pop,0))}
+.pin::after{content:"";position:absolute;left:-30px;top:-30px;width:60px;height:60px;border-radius:50%;border:1px solid var(--g);animation:ping 2.4s ease-out infinite}
+@keyframes ping{from{transform:scale(.25);opacity:.9}to{transform:scale(1.2);opacity:0}}
+.pin span{position:absolute;white-space:nowrap;font-size:.84rem;line-height:1.35;padding:.46rem .8rem;border-radius:.7rem;color:var(--ink-2);
+  background:rgba(5,16,9,.84);border:1px solid rgba(123,215,127,.35);top:18px;left:var(--cx,0);transform:translate3d(var(--ax,0),calc((1 - var(--pop,0)) * 14px),0)}
+.pin b{display:block;color:var(--ink);font-weight:700}
+.layer{position:absolute;inset:0;pointer-events:none;will-change:transform}
+.ag-word{inset:-25%;display:flex;align-items:center;justify-content:center;background:#4a5d50;mix-blend-mode:multiply;
+  transform-origin:var(--ox,50%) var(--oy,50%);transform:translate3d(var(--dx,0),var(--dy,0),0) scale(var(--s,1));opacity:var(--veil,1)}
+.ag-word span{font-family:var(--anton);font-weight:400;font-size:18vw;line-height:1;color:#fff;white-space:nowrap;text-transform:uppercase}
+.ag-tag{position:absolute;left:0;right:0;top:calc(50% + 15vw);text-align:center;font-family:var(--mono);font-size:.74rem;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-2);opacity:var(--tag,1)}
+.ag-hint{position:absolute;left:50%;bottom:1.6rem;transform:translateX(-50%);font-family:var(--mono);font-size:.68rem;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-2);opacity:var(--tag,1);display:flex;flex-direction:column;align-items:center;gap:.5rem}
+.ag-hint::after{content:"";width:1px;height:34px;background:linear-gradient(var(--agro),transparent);animation:baja 1.8s ease-in-out infinite}
+@keyframes baja{0%{transform:scaleY(0);transform-origin:top}50%{transform:scaleY(1);transform-origin:top}51%{transform-origin:bottom}100%{transform:scaleY(0);transform-origin:bottom}}
+.ag-credit{position:absolute;right:.7rem;bottom:.45rem;font-size:.62rem;color:rgba(255,255,255,.6);opacity:calc(1 - var(--dim) * 1.4)}
+.ag-shot{position:absolute;right:5vw;top:50%;width:min(56vw,100svh);border-radius:.8rem;overflow:hidden;background:#fff;
+  box-shadow:0 30px 90px rgba(0,0,0,.65),0 0 70px rgba(123,215,127,.2);will-change:transform;opacity:var(--tb);transform-origin:50% 100%;
+  transform:translateY(calc(-50% + (1 - var(--tb)) * 60svh)) rotateX(calc((1 - var(--tb)) * 34deg)) scale(calc(1 - var(--ph) * .05))}
+.ag-bar{display:flex;align-items:center;gap:.35rem;padding:.5rem .8rem;background:#10231a;color:#a9c8b4;font-family:var(--mono);font-size:.66rem}
+.ag-bar i{width:.5rem;height:.5rem;border-radius:50%;background:rgba(255,255,255,.22)}
+.ag-bar span{margin-left:.5rem}
+.ag-shot img{display:block;width:100%;height:auto}
+.ag-phone{position:absolute;right:3vw;top:50%;height:min(78svh,82vw);aspect-ratio:640/1385;border-radius:1.7rem;overflow:hidden;
+  border:5px solid #0b1510;box-shadow:0 26px 70px rgba(0,0,0,.75),0 0 0 1px rgba(123,215,127,.3);will-change:transform;opacity:var(--ph);
+  transform:translate3d(calc((1 - var(--ph)) * 40vw),-50%,0) rotate(calc((1 - var(--ph)) * 7deg))}
+.ag-phone img{display:block;width:100%;height:100%}
+.ag-copy{position:absolute;left:var(--gutter);top:50%;width:min(30rem,37vw);opacity:var(--o,0);transform:translate3d(0,calc(-50% + (1 - var(--o,0)) * 22px),0)}
+.ag-copy .eyebrow{font-family:var(--mono);font-size:.7rem;letter-spacing:.18em;text-transform:uppercase;color:var(--g);margin-bottom:.8rem}
+.ag-copy h1,.ag-copy h3{font-family:var(--font-body);font-weight:800;letter-spacing:-.02em;font-size:clamp(1.6rem,3vw,2.6rem);line-height:1.08;color:var(--ink)}
+.ag-copy em{font-style:normal;color:var(--g)}
+.ag-copy p.small{margin-top:.9rem;font-size:.96rem;line-height:1.5;color:var(--ink-2)}
+.ag-copy.off{visibility:hidden}
+.ag-acc{display:flex;flex-wrap:wrap;gap:.7rem;margin-top:1.3rem}
+.ag-btn{display:inline-flex;align-items:center;gap:.55rem;padding:.86rem 1.45rem;border-radius:999px;background:var(--g);color:#06170b;
+  font-weight:800;text-decoration:none;box-shadow:0 0 26px rgba(123,215,127,.5);transition:transform .25s var(--e),box-shadow .25s}
+.ag-btn:hover{transform:translateY(-2px) scale(1.03);box-shadow:0 0 42px rgba(123,215,127,.8)}
+.ag-btn.sec{background:transparent;color:var(--ink);border:1px solid rgba(255,255,255,.35);box-shadow:none}
+.ag-btn.sec:hover{border-color:var(--ink);box-shadow:none}
+.ag-btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.ag-cred{display:block;margin-top:.8rem;font-family:var(--mono);font-size:.7rem;color:var(--ink-2)}
+@media (max-width:760px){
+  .ag-word span{font-size:17vw}
+  .ag-tag{font-size:.6rem;letter-spacing:.12em}
+  .ag-stage{--shift:0px}
+  .pin span{font-size:.68rem;padding:.32rem .55rem}
+  #p3{--ax:-100%!important}
+  .ag-shot{right:4vw;top:15svh;width:92vw;transform:translateY(calc((1 - var(--tb)) * 60svh)) rotateX(calc((1 - var(--tb)) * 34deg)) scale(calc(1 - var(--ph) * .05))}
+  .ag-phone{right:6vw;top:10svh;height:min(52svh,112vw);transform:translate3d(calc((1 - var(--ph)) * 60vw),0,0) rotate(calc((1 - var(--ph)) * 7deg))}
+  .ag-copy{top:auto;bottom:1.4rem;right:var(--gutter);width:auto;transform:translate3d(0,calc((1 - var(--o,0)) * 22px),0)}
+  .ag-copy h1,.ag-copy h3{font-size:1.45rem}
+  .ag-copy p.small{font-size:.86rem;margin-top:.5rem}
+  .ag-btn{padding:.72rem 1.15rem;font-size:.92rem}
+  .ag-dim{background:linear-gradient(to top,rgba(4,14,7,.98) 38%,rgba(4,14,7,.7))}
+}
+
+/* ========= Debajo: la página clara ========= */
+section{padding:96px 0}
+section.blanca{background:var(--n-0);border-top:1px solid var(--n-200);border-bottom:1px solid var(--n-200)}
+.intro{max-width:46em;margin-bottom:44px}
+.kicker{font-weight:600;color:var(--g-600);margin-bottom:12px;display:block}
+.ejemplo{display:block;color:var(--n-600);font-size:.8rem;margin-top:14px}
+
+.hoy{display:grid;grid-template-columns:repeat(3,1fr);border-top:2px solid var(--n-900)}
+.hoy div{padding:26px 28px 6px 0}
+.hoy div + div{padding-left:28px;border-left:1px solid var(--n-200)}
+.hoy strong{display:block;font-family:var(--font-display);font-size:1.35rem;font-weight:500;margin-bottom:8px;color:var(--n-900)}
+@media (max-width:820px){.hoy{grid-template-columns:1fr}.hoy div + div{padding-left:0;border-left:none;border-top:1px solid var(--n-200)}}
+
+/* Marco de "app" */
+.app{background:var(--n-0);border:1px solid var(--n-200);border-radius:16px;box-shadow:0 1px 2px oklch(0.24 0.012 150 / .05),0 24px 50px -24px oklch(0.24 0.012 150 / .28);overflow:hidden}
+.app-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:1px solid var(--n-200);background:var(--n-25);font-size:.9rem}
+.app-bar b{font-weight:600}
+.app-bar span{color:var(--n-600);font-size:.82rem}
+
+/* --- 1. Cambiar de cliente --- */
+.demo{display:grid;grid-template-columns:290px 1fr}
+.clientes{border-right:1px solid var(--n-200);padding:10px;display:grid;gap:4px;align-content:start;background:var(--n-25)}
+.clientes h4{font:600 .78rem var(--font-body);color:var(--n-600);padding:8px 10px 4px}
+.cli{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:10px;padding:11px 12px;cursor:pointer;font:inherit;color:inherit;transition:background-color .15s,border-color .15s}
+.cli:hover{background:var(--n-0);border-color:var(--n-200)}
+.cli b{display:block;font-weight:600;font-size:.95rem}
+.cli small{color:var(--n-600);font-size:.8rem}
+.cli .ir{font-size:.76rem;font-weight:600;color:var(--g-600);white-space:nowrap}
+.cli[aria-pressed="true"]{background:var(--n-0);border-color:var(--g-500);box-shadow:0 0 0 3px var(--g-soft)}
+.cli[aria-pressed="true"] .ir{color:oklch(0.380 0.110 250)}
+.panel{padding:22px 24px 26px;min-height:420px;transition:opacity .25s}
+.panel.cambiando{opacity:.25}
+.panel-cab{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.panel-cab h3{margin:0;font-size:1.6rem}
+.panel-cab span{color:var(--n-600);font-size:.85rem}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:22px}
+.kpi{border:1px solid var(--n-200);border-radius:12px;padding:12px 14px}
+.kpi small{display:block;color:var(--n-600);font-size:.76rem}
+.kpi b{font-size:1.3rem;font-weight:700;white-space:nowrap}
+.pos{color:var(--g-600)}.neg{color:var(--danger)}
+.barras{display:grid;gap:10px}
+.barra{display:grid;grid-template-columns:150px 1fr 96px;gap:12px;align-items:center;font-size:.9rem}
+.barra .riel{height:12px;border-radius:6px;background:var(--n-100);position:relative;overflow:hidden}
+.barra .riel i{position:absolute;inset:0 auto 0 0;border-radius:6px;background:var(--g-500);width:0;transition:width .7s var(--e)}
+.barra.mala .riel i{background:var(--danger)}
+.barra .v{text-align:right;font-weight:600}
+.barra small{color:var(--n-600);font-weight:400;font-size:.76rem;display:block}
+@media (max-width:900px){.demo{grid-template-columns:1fr}.clientes{border-right:0;border-bottom:1px solid var(--n-200);grid-template-columns:repeat(2,1fr)}.clientes h4{grid-column:1/-1}.kpis{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:520px){.clientes{grid-template-columns:1fr}.barra{grid-template-columns:96px 1fr 84px;font-size:.82rem}.panel{padding:18px 16px}}
+
+/* --- 2. Reparto y receta --- */
+.reparto{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+.ctrl{background:var(--n-0);border:1px solid var(--n-200);border-radius:16px;padding:22px 24px}
+.ctrl h4{font:600 .95rem var(--font-body);margin:0 0 10px}
+.ctrl h4 + p{font-size:.88rem;margin:-6px 0 12px;color:var(--n-600)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+.chip-lote{font:500 .9rem var(--font-body);border:1px solid var(--n-300);background:var(--n-0);color:var(--n-900);border-radius:999px;padding:9px 14px;cursor:pointer;min-height:42px;transition:all .15s}
+.chip-lote small{color:var(--n-600);margin-left:4px}
+.chip-lote[aria-pressed="true"]{background:var(--g-600);border-color:var(--g-600);color:var(--n-0)}
+.chip-lote[aria-pressed="true"] small{color:oklch(0.9 0.03 150)}
+.prod{display:grid;grid-template-columns:1fr 110px 90px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--n-100);font-size:.92rem}
+.prod label{font-weight:500}
+.prod input{width:100%;font:500 .95rem var(--font-body);padding:9px 10px;border:1px solid var(--n-300);border-radius:8px;text-align:right;min-height:42px}
+.prod .u{color:var(--n-600);font-size:.82rem}
+.prod.cab{border-top:0;font-size:.76rem;color:var(--n-600);font-weight:600;padding-bottom:0}
+.costo-ha{display:flex;justify-content:space-between;align-items:baseline;margin-top:14px;padding-top:14px;border-top:2px solid var(--n-900)}
+.costo-ha b{font-size:1.4rem}
+.receta{padding:22px 24px}
+.receta .cab{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--n-200);padding-bottom:12px;margin-bottom:12px}
+.receta .cab b{font-family:var(--font-display);font-size:1.3rem;font-weight:500}
+.receta .cab span{color:var(--n-600);font-size:.8rem}
+.receta dl{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;font-size:.88rem;margin-bottom:14px}
+.receta dt{color:var(--n-600)}
+table.t{width:100%;border-collapse:collapse;font-size:.9rem}
+.t th{text-align:left;font-weight:600;font-size:.76rem;color:var(--n-600);padding:8px 0;border-bottom:1px solid var(--n-200)}
+.t td{padding:8px 0;border-bottom:1px solid var(--n-100)}
+.t .der{text-align:right;white-space:nowrap}
+.t tr.flash td{animation:flash .6s ease-out}
+@keyframes flash{from{background:var(--g-soft)}to{background:transparent}}
+.firma{display:flex;align-items:center;gap:14px;margin-top:18px;padding-top:14px;border-top:1px dashed var(--n-300)}
+.firma .logo{width:46px;height:46px;border-radius:10px;background:var(--g-700);color:var(--n-0);display:grid;place-items:center;font-family:var(--font-display);font-size:1.15rem}
+.firma b{display:block;font-weight:600;font-size:.94rem}
+.firma small{color:var(--n-600);font-size:.8rem}
+@media (max-width:900px){.reparto{grid-template-columns:1fr}}
+
+/* --- 3. Chat --- */
+.chat-g{display:grid;grid-template-columns:.85fr 1.15fr;gap:48px;align-items:center}
+@media (max-width:900px){.chat-g{grid-template-columns:1fr}}
+.conv{height:400px;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:12px;background:var(--n-25);scroll-behavior:smooth}
+.msg{flex-shrink:0;max-width:86%;padding:11px 14px;border-radius:14px;font-size:.93rem;line-height:1.45;animation:entra .35s var(--e)}
+@keyframes entra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.msg.yo{align-self:flex-end;background:var(--g-600);color:var(--n-0);border-bottom-right-radius:4px}
+.msg.app{align-self:flex-start;background:var(--n-0);border:1px solid var(--n-200);border-bottom-left-radius:4px}
+.msg.app strong{font-size:1.1rem}
+.msg.app small{display:block;color:var(--n-600);font-size:.8rem;margin-top:4px}
+.msg .conf{display:flex;gap:8px;margin-top:10px}
+.msg .conf button{font:600 .82rem var(--font-body);padding:7px 12px;border-radius:8px;border:1px solid var(--n-300);background:var(--n-0);cursor:pointer;min-height:36px}
+.msg .conf button:first-child{background:var(--g-600);border-color:var(--g-600);color:var(--n-0)}
+.puntos{display:flex;gap:4px;padding:14px 16px}
+.puntos i{width:7px;height:7px;border-radius:50%;background:var(--n-300);animation:pto 1s infinite}
+.puntos i:nth-child(2){animation-delay:.15s}.puntos i:nth-child(3){animation-delay:.3s}
+@keyframes pto{0%,60%,100%{transform:none;opacity:.5}30%{transform:translateY(-4px);opacity:1}}
+.sugs{display:flex;flex-wrap:wrap;gap:8px;padding:14px 16px;border-top:1px solid var(--n-200)}
+.sugs button{font:500 .86rem var(--font-body);border:1px solid var(--n-300);background:var(--n-0);border-radius:999px;padding:8px 13px;cursor:pointer;min-height:40px;color:var(--n-900)}
+.sugs button:hover{border-color:var(--g-500);color:var(--g-700)}
+.sugs button:disabled{opacity:.45;cursor:default}
+.nota{margin-top:24px;padding:18px 20px;background:var(--g-soft);border-radius:12px}
+.nota p{color:var(--n-900)}
+
+/* --- 4. Rinde de indiferencia --- */
+.ri{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center}
+@media (max-width:900px){.ri{grid-template-columns:1fr}}
+.desl{display:grid;gap:22px}
+.desl label{display:flex;justify-content:space-between;font-weight:500;font-size:.95rem;margin-bottom:6px}
+.desl label b{font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--g-600);height:28px}
+.ri-res{text-align:center;padding:30px 26px}
+.ri-res small{color:var(--n-600);display:block}
+.ri-big{font-family:var(--font-display);font-size:clamp(3.4rem,8vw,5.4rem);line-height:1;margin:8px 0 4px;font-variant-numeric:tabular-nums}
+.ri-big span{font-size:.35em;color:var(--n-600)}
+.medidor{position:relative;height:16px;border-radius:8px;background:var(--n-100);margin:30px 0 40px}
+.medidor .zona{position:absolute;inset:0 auto 0 0;border-radius:8px 0 0 8px;background:var(--danger-soft);transition:width .3s}
+.medidor .m{position:absolute;top:-8px;width:3px;height:32px;border-radius:2px;transition:left .3s var(--e)}
+.medidor .m span{position:absolute;top:36px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:.76rem;font-weight:600}
+.medidor .m.i{background:var(--danger)}.medidor .m.i span{color:var(--danger)}
+.medidor .m.e{background:var(--g-600)}.medidor .m.e span{color:var(--g-600)}
+.ri-margen{font-size:1.05rem}
+
+/* --- Agricultura --- */
+.funciones{display:grid;grid-template-columns:repeat(3,1fr);gap:0 40px}
+.funcion{padding:24px 0;border-top:1px solid var(--n-200)}
+.funcion h3{font-size:1.25rem}
+.funcion p{font-size:.95rem}
+@media (max-width:900px){.funciones{grid-template-columns:1fr 1fr}}
+@media (max-width:600px){.funciones{grid-template-columns:1fr}}
+
+/* --- Datos --- */
+.reglas{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
+.regla{background:var(--n-0);border:1px solid var(--n-200);border-radius:14px;padding:24px 26px}
+.regla h3{font-size:1.22rem}
+@media (max-width:760px){.reglas{grid-template-columns:1fr}}
+
+/* --- Franco --- */
+.franco{display:grid;grid-template-columns:auto 1fr;gap:36px;align-items:center;max-width:900px}
+.franco .ini{width:132px;height:132px;border-radius:50%;background:var(--g-700);color:var(--n-0);display:grid;place-items:center;font-family:var(--font-display);font-size:3rem}
+.franco h2{margin-bottom:10px}
+@media (max-width:640px){.franco{grid-template-columns:1fr;gap:20px}.franco .ini{width:96px;height:96px;font-size:2.2rem}}
+
+/* --- Cierre --- */
+.cierre{background:#071009;color:var(--ink);padding:110px 0 96px;position:relative;overflow:hidden}
+.cierre .eco{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-family:var(--anton);font-size:16.5vw;line-height:1;color:transparent;-webkit-text-stroke:1px rgba(123,215,127,.14);white-space:nowrap;pointer-events:none;user-select:none}
+.cierre .wrap{position:relative}
+.cierre h2{color:var(--ink);max-width:16em;font-size:clamp(2.2rem,4.6vw,3.6rem)}
+.cierre h2 em{font-style:normal;color:var(--agro)}
+.cierre p{color:var(--ink-2);max-width:36em;margin-bottom:30px;font-size:1.1rem}
+footer{background:#071009;border-top:1px solid rgba(255,255,255,.08);padding:24px 0;color:rgba(255,255,255,.55);font-size:.86rem}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+footer a{color:rgba(255,255,255,.7)}
+
+/* --- Capturas reales --- */
+.nav-frame{margin:0;background:var(--n-0);border:1px solid var(--n-200);border-radius:14px;overflow:hidden;box-shadow:0 1px 2px oklch(0.24 0.012 150 / .05),0 30px 60px -28px oklch(0.24 0.012 150 / .35)}
+.nav-bar{display:flex;align-items:center;gap:.35rem;padding:.55rem .85rem;background:var(--n-100);border-bottom:1px solid var(--n-200);font-family:var(--mono);font-size:.7rem;color:var(--n-600)}
+.nav-bar i{width:.55rem;height:.55rem;border-radius:50%;background:var(--n-300)}
+.nav-bar span{margin-left:.5rem}
+.nav-frame img{display:block;width:100%;height:auto}
+
+/* Recorrido por pestañas */
+.gal-tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 14px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.gal-tabs button{flex:none;position:relative;overflow:hidden;font:500 .92rem var(--font-body);border:1px solid var(--n-300);background:var(--n-0);color:var(--n-900);border-radius:999px;padding:10px 16px;min-height:44px;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}
+.gal-tabs button:hover{border-color:var(--g-500)}
+.gal-tabs button[aria-selected="true"]{background:var(--g-600);border-color:var(--g-600);color:var(--n-0)}
+.gal-tabs button i{position:absolute;left:0;bottom:0;height:3px;width:0;background:oklch(0.85 0.1 150)}
+.gal-tabs button[aria-selected="true"] i{animation:avance var(--dur,7s) linear forwards}
+.gal.quieta .gal-tabs button i{display:none}
+@keyframes avance{to{width:100%}}
+.gal-body{display:grid;grid-template-columns:minmax(220px,.75fr) 2.25fr;gap:36px;align-items:start;margin-top:10px}
+.gal-txt{position:sticky;top:96px;padding-top:12px}
+.gal-txt h3{font-size:1.7rem}
+.gal-txt p{font-size:1.02rem}
+.nav-img{aspect-ratio:1600/917;background:var(--n-50);overflow:hidden}
+.nav-img img{width:100%;height:100%;object-fit:cover;object-position:top center;transition:opacity .3s}
+.nav-img img.contener{object-fit:contain}
+.nav-img img.saliendo{opacity:0}
+@media (max-width:900px){.gal-body{grid-template-columns:1fr;gap:16px}.gal-txt{position:static;padding-top:0}}
+
+/* Reparto: captura alta + prueba */
+.reparto{grid-template-columns:.8fr 1.2fr}
+.rep-der{display:grid;gap:20px}
+.cap-alta,.cap-chat{margin:0;position:relative}
+.cap-alta img,.cap-chat img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--n-200);box-shadow:0 30px 60px -28px oklch(0.24 0.012 150 / .35);background:var(--n-0)}
+.cap-alta figcaption,.cap-chat figcaption{margin-top:10px;color:var(--n-600);font-size:.8rem;font-weight:600}
+.cap-alta{position:sticky;top:90px}
+@media (max-width:900px){.reparto{grid-template-columns:1fr}.cap-alta{position:relative;top:0;max-width:460px}}
+
+/* Chat: cambiar entre pregunta y carga */
+.cambio{display:inline-flex;gap:4px;padding:4px;border-radius:999px;background:var(--n-100);margin:22px 0 4px}
+.cambio button{font:600 .92rem var(--font-body);border:0;background:transparent;color:var(--n-700);padding:9px 18px;border-radius:999px;cursor:pointer;min-height:42px}
+.cambio button[aria-selected="true"]{background:var(--n-0);color:var(--g-700);box-shadow:0 1px 3px oklch(0.24 0.012 150 / .18)}
+.cap-chat img{transition:opacity .25s}
+.cap-chat img.saliendo{opacity:0}
+
+/* Celulares sobre fondo oscuro */
+section.celus{background:#071009;color:var(--ink);overflow:hidden}
+.celus h2{color:var(--ink)}
+.celus .lead{color:var(--ink-2)}
+.fila-celus{display:grid;grid-template-columns:repeat(4,1fr);gap:28px}
+.fila-celus figure{margin:0;text-align:center}
+.celu{border-radius:28px;overflow:hidden;border:6px solid #1a2a20;box-shadow:0 30px 60px rgba(0,0,0,.6),0 0 0 1px rgba(123,215,127,.25);aspect-ratio:640/1385;background:#fff}
+.celu img{display:block;width:100%;height:100%}
+.fila-celus figure:nth-child(even){transform:translateY(36px)}
+.fila-celus figcaption{margin-top:14px;font-family:var(--mono);font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;color:var(--agro)}
+@media (max-width:900px){
+  .fila-celus{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:18px;padding-bottom:12px;margin:0 -24px;padding-left:24px;padding-right:24px}
+  .fila-celus figure{flex:0 0 62%;scroll-snap-align:center}
+  .fila-celus figure:nth-child(even){transform:none}
+}
+
+/* Aparecer al llegar (sólo con JS y con movimiento) */
+.anima .sube{opacity:0;transform:translateY(26px);transition:opacity .7s var(--e),transform .7s var(--e)}
+.anima .sube.visto{opacity:1;transform:none}
+
+@media (prefers-reduced-motion:reduce){
+  .ag-rail{height:100svh}
+  .ag-word,.ag-tag,.ag-hint{display:none}
+  .pin::after{animation:none;opacity:0}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+<script>if(!matchMedia("(prefers-reduced-motion:reduce)").matches)document.documentElement.classList.add("anima");</script>
+</head>
+<body>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="marca" href="./"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M471.3 6.7C477.7 .6 487-1.6 495.6 1.2 505.4 4.5 512 13.7 512 24l0 186.9c0 131.2-108.1 237.1-238.8 237.1-77 0-143.4-49.5-167.5-118.7-35.4 30.8-57.7 76.1-57.7 126.7 0 13.3-10.7 24-24 24S0 469.3 0 456C0 381.1 38.2 315.1 96.1 276.3 131.4 252.7 173.5 240 216 240l80 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-80 0c-39.7 0-77.3 8.8-111 24.5 23.3-70 89.2-120.5 167-120.5 66.4 0 115.8-22.1 148.7-44 19.2-12.8 35.5-28.1 50.7-45.3z"/></svg>AgroPlanner</a>
+    <nav aria-label="Secciones">
+      <a href="#probalo">Clientes</a>
+      <a href="#recorrido">La app</a>
+      <a href="#receta">Recetas</a>
+      <a href="#chat">Cafrita</a>
+      <a class="btn" href="login.php">Entrar</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<!-- ===== Escena de entrada: la palabra es una ventana al mapa y el scroll entra por el palo de la L ===== -->
+<section class="ag-rail" id="agroplanner" style="padding:0">
+  <div class="ag-stage" id="agStage">
+    <div class="ag-map" id="agMap">
+      <img src="assets/img/asesores/agro-mapa.webp" width="2796" height="1800" alt="Mapa satelital de AgroPlanner con lotes marcados">
+      <div class="pin" id="p1" style="--x:39.52%;--y:44.17%;--cx:-1rem"><span><b>Est. La Aguada</b>Trigo · La Para</span></div>
+      <div class="pin" id="p2" style="--x:49.71%;--y:52.94%;--cx:0;--ax:-50%"><span><b>Hnos. Ferreyra</b>Soja · Marull</span></div>
+      <div class="pin" id="p3" style="--x:57.48%;--y:55.83%;--cx:1rem;--ax:0"><span><b>El Mirador S.A.</b>Maíz · Balnearia</span></div>
+    </div>
+    <div class="ag-low"></div>
+    <div class="ag-credit">Clientes de ejemplo · Tiles © Esri</div>
+    <div class="ag-dim"></div>
+
+    <div class="ag-shot">
+      <div class="ag-bar" aria-hidden="true"><i></i><i></i><i></i><span>agroplanner.online</span></div>
+      <img src="assets/img/asesores/agro-tablero.webp" width="1000" height="625" alt="Tablero de AgroPlanner con el margen neto de la campaña, costo por hectárea, alquileres y rinde de indiferencia">
+    </div>
+    <div class="ag-phone">
+      <img src="assets/img/asesores/agro-celu-cafrita.webp" width="640" height="1385" alt="Cafrita, el chat de AgroPlanner, respondiendo cuánto se pagó de alquileres y el margen de la campaña">
+    </div>
+
+    <div class="ag-copy" id="c1"><p class="eyebrow">Para ingenieros agrónomos y asesores</p><h1>Todos los campos de tus clientes, <em>en una sola cuenta.</em></h1></div>
+    <div class="ag-copy" id="c2"><p class="eyebrow">Entrás sin pedir la clave</p><h3>El tablero de cada cliente, <em>a un clic.</em></h3><p class="small">Margen, costo por hectárea, alquileres y rinde de indiferencia, por lote y por campaña. En pesos o en dólares.</p></div>
+    <div class="ag-copy" id="c3"><p class="eyebrow">Cafrita</p><h3>Preguntás, y contesta <em>con los números de ese campo.</em></h3><p class="small">No adivina: hace la misma cuenta que el tablero. También anota gastos, hasta dictados.</p></div>
+    <div class="ag-copy" id="c4"><p class="eyebrow">AgroPlanner para asesores</p><h3>Menos planillas. <em>Más tiempo en el lote.</em></h3>
+      <div class="ag-acc">
+        <a class="ag-btn" href="register.php">Crear mi cuenta</a>
+        <a class="ag-btn sec" href="#probalo">Probalo acá abajo ↓</a>
+      </div>
+      <span class="ag-cred">Tablero y chat: capturas reales de la cuenta demo</span></div>
+
+    <div class="layer ag-word" id="agWord" aria-hidden="true"><span id="agWordIn">AgroPlanner</span></div>
+    <p class="ag-tag" id="agTag">Para asesores agronómicos</p>
+    <p class="ag-hint" aria-hidden="true">Bajá</p>
+  </div>
+</section>
+
+<!-- ===== El día de hoy ===== -->
+<section>
+  <div class="wrap">
+    <div class="intro sube">
+      <h2>El asesor hoy hace de secretario de cada cliente.</h2>
+      <p class="lead">El conocimiento técnico lo tenés. Lo que se come las horas es juntar la información, pasarla en limpio y explicar los números una y otra vez.</p>
+    </div>
+    <div class="hoy sube">
+      <div><strong>Una planilla por campo</strong><p>Cada productor con su Excel, sus columnas y su forma de anotar. Comparar dos campañas, o dos clientes, es armar todo de nuevo.</p></div>
+      <div><strong>Los remitos por WhatsApp</strong><p>Fotos de facturas, audios con lo que se aplicó y un stock que nadie sabe bien cuánto queda en el galpón.</p></div>
+      <div><strong>“¿Y cuánto gané?”</strong><p>La pregunta que más importa llega al final de la campaña, cuando ya no hay tiempo de corregir nada.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 1. Cambiar de cliente ===== -->
+<section class="blanca" id="probalo">
+  <div class="wrap">
+    <div class="intro sube">
+      <span class="kicker">Probalo · 1 de 2</span>
+      <h2>Tocá un cliente y entrá a su campo.</h2>
+      <p class="lead">Así se ve la cuenta de un asesor. Cada productor tiene la suya y su clave; vos entrás desde tu lista. Elegí uno: el panel y la receta de más abajo pasan a ser de ese cliente.</p>
+    </div>
+
+    <div class="app demo sube">
+      <div class="clientes" role="group" aria-label="Clientes del asesor">
+        <h4>Mis clientes · Franco Rossi</h4>
+        <!-- se arma desde CLIENTES -->
+      </div>
+      <div class="panel" id="panel" aria-live="polite">
+        <div class="panel-cab"><h3 id="pNombre"></h3><span id="pSub"></span></div>
+        <div class="kpis num">
+          <div class="kpi"><small>Margen neto</small><b id="kMargen"></b></div>
+          <div class="kpi"><small>Costo / ha</small><b id="kCosto"></b></div>
+          <div class="kpi"><small>Retorno sobre costo</small><b id="kRoi"></b></div>
+          <div class="kpi"><small>Hectáreas</small><b id="kHa"></b></div>
+        </div>
+        <div class="barras num" id="barras"></div>
+      </div>
+    </div>
+    <span class="ejemplo">Clientes y números de ejemplo. Campaña 25/26, en dólares.</span>
+  </div>
+</section>
+
+<!-- ===== Recorrido por la app: capturas reales, por pestañas ===== -->
+<section id="recorrido">
+  <div class="wrap">
+    <div class="intro sube">
+      <span class="kicker">Así es por dentro</span>
+      <h2>Lo que ve tu cliente es lo que ves vos.</h2>
+      <p class="lead">Capturas reales de la cuenta demo de agroplanner.online. Tocá cada pantalla.</p>
+    </div>
+    <div class="gal sube">
+      <div class="gal-tabs" role="tablist" aria-label="Pantallas de AgroPlanner" id="galTabs"></div>
+      <div class="gal-body">
+        <div class="gal-txt" aria-live="polite"><h3 id="galT"></h3><p id="galP"></p></div>
+        <figure class="nav-frame">
+          <div class="nav-bar" aria-hidden="true"><i></i><i></i><i></i><span id="galUrl">agroplanner.online</span></div>
+          <div class="nav-img"><img id="galImg" src="assets/img/asesores/cap-tablero.webp" width="1600" height="917" alt=""></div>
+        </figure>
+      </div>
+    </div>
+    <span class="ejemplo">Los números son los de la cuenta demo, en pesos.</span>
+  </div>
+</section>
+
+<!-- ===== Reparto y receta ===== -->
+<section class="blanca" id="receta">
+  <div class="wrap">
+    <div class="intro sube">
+      <span class="kicker">Probalo · 2 de 2</span>
+      <h2>Una aplicación en varios lotes, cargada una vez.</h2>
+      <p class="lead">Así se carga en la app: se tilda “Repartir en varios lotes” y cada lote paga sus hectáreas. Al lado, probalo vos: elegí lotes, cambiá dosis y mirá cómo sale la receta con tu firma.</p>
+    </div>
+    <div class="reparto">
+      <figure class="cap-alta sube">
+        <img src="assets/img/asesores/cap-reparto.webp" width="778" height="1230" alt="Formulario de AgroPlanner para registrar un gasto, con la opción Repartir en varios lotes tildada y tres lotes elegidos que suman 450 hectáreas" loading="lazy">
+        <figcaption>En la app · Registrar gasto</figcaption>
+      </figure>
+      <div class="rep-der">
+        <div class="ctrl sube">
+          <h4>Lotes</h4>
+          <p>Tocá para sumar o sacar.</p>
+          <div class="chips" id="chips"></div>
+          <div class="prod cab"><span>Producto</span><span style="text-align:right">Dosis / ha</span><span></span></div>
+          <div id="prods"></div>
+          <div class="costo-ha num"><span>Costo de la aplicación</span><b id="rCostoHa"></b></div>
+        </div>
+        <div class="app receta sube" aria-live="polite">
+          <div class="cab"><b>Receta de pulverización</b><span class="num">N.º 1.284 · 26/11/2026</span></div>
+          <dl>
+            <dt>Cliente</dt><dd id="rcCliente"></dd>
+            <dt>Lotes</dt><dd id="rcLotes"></dd>
+            <dt>Superficie</dt><dd class="num" id="rcHa"></dd>
+          </dl>
+          <table class="t num">
+            <thead><tr><th>Producto</th><th class="der">Dosis / ha</th><th class="der">Total</th></tr></thead>
+            <tbody id="rcProds"></tbody>
+          </table>
+          <table class="t num" style="margin-top:14px">
+            <thead><tr><th>Lote</th><th class="der">Ha</th><th class="der">Costo</th></tr></thead>
+            <tbody id="rcLotesT"></tbody>
+          </table>
+          <div class="firma">
+            <div class="logo" aria-hidden="true">FR</div>
+            <div><b>Franco Rossi</b><small>Asesor agronómico</small></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <span class="ejemplo">Receta de ejemplo con productos y precios inventados. Tu firma (nombre, segunda línea y logo) se carga una vez y sale en cada PDF y receta.</span>
+  </div>
+</section>
+
+<!-- ===== Cafrita: capturas reales ===== -->
+<section id="chat">
+  <div class="wrap chat-g">
+    <div class="sube">
+      <span class="kicker">Cafrita</span>
+      <h2>Preguntale al campo como a un colega.</h2>
+      <p class="lead">Contesta con los números de la cuenta en la que estás, y también sirve para cargar. Se le puede escribir o dictar.</p>
+      <div class="cambio" role="tablist" aria-label="Ejemplos de Cafrita">
+        <button type="button" role="tab" aria-selected="true" data-img="cap-chat" data-alt="Cafrita contestando el margen de la campaña y cuánto se gastó en siembra en el Lote 3">Una pregunta</button>
+        <button type="button" role="tab" aria-selected="false" data-img="cap-chat-carga" data-alt="Cafrita tomando un gasto dictado: 850 dólares de siembra en el Lote 3, y preguntando qué fue">Una carga</button>
+      </div>
+      <div class="nota"><p><strong>No inventa números.</strong> Lleva la pregunta a una cuenta de un catálogo cerrado y la hace con los mismos filtros que el tablero. Si no entiende, lo dice.</p></div>
+      <p style="margin-top:18px">Con la foto de una planta orienta sobre qué puede ser, sin marcas ni dosis: eso queda para el profesional.</p>
+    </div>
+    <figure class="cap-chat sube">
+      <img id="chatImg" src="assets/img/asesores/cap-chat.webp" width="907" height="1052" alt="Cafrita contestando el margen de la campaña y cuánto se gastó en siembra en el Lote 3" loading="lazy">
+      <figcaption>Captura real · cuenta demo</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ===== En el celular ===== -->
+<section class="celus">
+  <div class="wrap">
+    <div class="intro sube">
+      <h2>Y en el bolsillo del productor.</h2>
+      <p class="lead">Se instala desde el navegador, sin tiendas. Carga desde el lote, y vos lo ves en tu escritorio.</p>
+    </div>
+    <div class="fila-celus sube">
+      <figure><div class="celu"><img src="assets/img/asesores/cel-index.webp" width="640" height="1385" alt="Tablero de AgroPlanner en el celular" loading="lazy"></div><figcaption>Tablero</figcaption></figure>
+      <figure><div class="celu"><img src="assets/img/asesores/cel-lotes.webp" width="640" height="1385" alt="Mapa de lotes en el celular" loading="lazy"></div><figcaption>Lotes en el mapa</figcaption></figure>
+      <figure><div class="celu"><img src="assets/img/asesores/cel-oper.webp" width="640" height="1385" alt="Costos y labores en el celular" loading="lazy"></div><figcaption>Costos y labores</figcaption></figure>
+      <figure><div class="celu"><img src="assets/img/asesores/cel-chat.webp" width="640" height="1385" alt="Cafrita en el celular, contestando el costo por hectárea y el rinde de indiferencia" loading="lazy"></div><figcaption>Cafrita</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Rinde de indiferencia ===== -->
+<section id="indiferencia">
+  <div class="wrap">
+    <div class="intro sube">
+      <h2>¿Con cuántos quintales empata?</h2>
+      <p class="lead">El rinde de indiferencia es el número que todo productor entiende. Mové los valores y fijate dónde queda.</p>
+    </div>
+    <div class="ri">
+      <div class="ctrl desl sube">
+        <div><label for="sCosto">Costo total por hectárea <b id="vCosto"></b></label><input type="range" id="sCosto" min="200" max="900" step="10" value="520"></div>
+        <div><label for="sPrecio">Precio del grano <b id="vPrecio"></b></label><input type="range" id="sPrecio" min="150" max="450" step="5" value="300"></div>
+        <div><label for="sRinde">Rinde que esperás <b id="vRinde"></b></label><input type="range" id="sRinde" min="10" max="120" step="1" value="35"></div>
+      </div>
+      <div class="app ri-res sube" aria-live="polite">
+        <small>Rinde de indiferencia</small>
+        <div class="ri-big"></div>
+        <div class="medidor" aria-hidden="true"><div class="zona" id="riZona"></div><div class="m i" id="riMi"><span>empata</span></div><div class="m e" id="riMe"><span>esperado</span></div></div>
+        <p class="ri-margen" id="riMargen"></p>
+      </div>
+    </div>
+    <span class="ejemplo">Cuenta simplificada de referencia. En la app sale de los costos, alquileres y precios cargados de cada lote:</span>
+    <figure class="nav-frame sube" style="margin-top:18px">
+      <div class="nav-bar" aria-hidden="true"><i></i><i></i><i></i><span>agroplanner.online · Tablero</span></div>
+      <img src="assets/img/asesores/cap-lotes-margen.webp" width="1600" height="552" alt="Tarjetas de tres lotes con margen neto por hectárea, retorno, ingresos, labores, insumos, alquiler y rinde de indiferencia" loading="lazy">
+    </figure>
+  </div>
+</section>
+
+<!-- ===== Lo demás ===== -->
+<section class="blanca">
+  <div class="wrap">
+    <div class="intro sube">
+      <h2>Y lo que pide el día a día</h2>
+    </div>
+    <div class="funciones sube">
+      <div class="funcion"><h3>Stock que se carga solo</h3><p>Se sube la foto o el PDF de un remito o una factura y la app lee los renglones. Se confirma y entra al depósito; cada aplicación lo descuenta.</p></div>
+      <div class="funcion"><h3>Pedidos de presupuesto</h3><p>Sale un Excel para cada proveedor; lo devuelven completo y la app compara las ofertas renglón por renglón, aunque vengan en monedas distintas.</p></div>
+      <div class="funcion"><h3>Cuenta corriente</h3><p>Compras, pagos y notas de crédito por proveedor. Qué está vencido y qué vence, sin mezclar pesos con dólares.</p></div>
+      <div class="funcion"><h3>Libreta del lote</h3><p>Lo que viste en la recorrida queda anotado con fecha y con la campaña de ese momento.</p></div>
+      <div class="funcion"><h3>Reportes en PDF y Excel</h3><p>El tablero, los costos, el stock y las recetas se exportan con lo que está en pantalla, y con tu firma.</p></div>
+      <div class="funcion"><h3>Pesos y dólares</h3><p>Todo se ve en las dos monedas, con el dólar de cada carga. Los precios de granos y el dólar del día vienen solos.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Los datos ===== -->
+<section>
+  <div class="wrap">
+    <div class="intro sube">
+      <h2>Los datos son del productor.</h2>
+      <p class="lead">Eso es lo que hace que un cliente te abra su campo. Las reglas las aplica el sistema, no la buena voluntad.</p>
+    </div>
+    <div class="reglas sube">
+      <div class="regla"><h3>Cada uno ve lo suyo</h3><p>Un productor ve sólo su campo. Vos ves sólo los clientes vinculados a tu cuenta, ninguno más.</p></div>
+      <div class="regla"><h3>El vínculo se puede cortar</h3><p>Se revisa en cada clic: si se quita, en el clic siguiente volvés a tu cuenta y ese campo deja de estar a tu alcance.</p></div>
+      <div class="regla"><h3>Sin claves prestadas</h3><p>Nunca necesitás la contraseña del productor, ni él la tuya. Podés crearle la cuenta desde la tuya y queda vinculada.</p></div>
+      <div class="regla"><h3>En la compu y en el celular</h3><p>Se instala desde el navegador, sin tiendas. El productor carga desde el lote y vos lo ves en tu escritorio.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Franco ===== -->
+<section class="blanca">
+  <div class="wrap">
+    <div class="franco sube">
+      <div class="ini" aria-hidden="true">FR</div>
+      <div>
+        <span class="kicker">Ya trabaja así</span>
+        <h2>Franco Rossi asesora a sus clientes con AgroPlanner.</h2>
+        <p class="lead">Los ejemplos de esta página siguen su forma de trabajar: entra al campo de cada cliente, carga lo que se hizo y entrega las recetas y los informes con su firma. Los clientes y los números que se ven acá son inventados.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<div class="cierre">
+  <div class="eco" aria-hidden="true">AGROPLANNER</div>
+  <div class="wrap">
+    <h2>Tus clientes, sus lotes y sus números. <em>En un solo lugar.</em></h2>
+    <p>Creá tu cuenta y sumá a tu primer cliente. Si ya trabajás con productores que usan AgroPlanner, pedí que vinculen sus cuentas a la tuya.</p>
+    <div class="ag-acc" style="--g:var(--agro)">
+      <a class="ag-btn" href="register.php">Crear mi cuenta</a>
+      <a class="ag-btn sec" href="login.php">Ya tengo cuenta</a>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>AgroPlanner · Gestión agropecuaria</span>
+    <span><a href="privacidad.php">Privacidad</a> · <a href="terminos.php">Términos</a></span>
+  </div>
+</footer>
+
+<script>
+/* ===================== Escena de entrada (la del portfolio) ===================== */
+(function(){
+  var $=function(i){return document.getElementById(i);};
+  var rail=$("agroplanner"),st=$("agStage"),word=$("agWord"),inn=$("agWordIn"),tag=$("agTag"),
+      pins=[$("p1"),$("p2"),$("p3")],cs=["c1","c2","c3","c4"].map($);
+  var calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
+  function ss(a,b,x){x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x);}
+  var S=30,tx=0,ty=0,W=0,H=0,z0=1,z1=1.5;
+
+  function fit(){
+    if(!st.clientWidth)return;
+    W=st.clientWidth;H=st.clientHeight;
+    var prev=word.style.transform;word.style.transform="none";
+    inn.style.fontSize="100px";
+    var fs=Math.min(100*W*.92/inn.offsetWidth,H*.5);
+    inn.style.fontSize=fs+"px";
+    // dónde cae el palo de la L, medido del glifo: así anda con cualquier fuente
+    var c=document.createElement("canvas");c.width=200;c.height=240;
+    var x=c.getContext("2d",{willReadFrequently:true});
+    x.font="200px "+getComputedStyle(inn).fontFamily;x.textBaseline="alphabetic";x.fillText("L",0,200);
+    var row=x.getImageData(0,110,200,1).data,a=-1,b=-1;
+    for(var i=0;i<200;i++){if(row[i*4+3]>128){if(a<0)a=i;b=i;}else if(a>=0)break;}
+    var stem=Math.max(.08,(b-a+1)/200),cen=(a+b+1)/2/200;
+    var r=document.createRange(),t=inn.firstChild;r.setStart(t,5);r.setEnd(t,6);
+    var box=r.getBoundingClientRect(),own=word.getBoundingClientRect();
+    tx=box.left+cen*fs-own.left;ty=box.top+box.height/2-own.top;
+    var ws=st.getBoundingClientRect();
+    word.style.setProperty("--ox",tx+"px");word.style.setProperty("--oy",ty+"px");
+    word.dataset.cx=(ws.left+W/2-own.left);word.dataset.cy=(ws.top+H/2-own.top);
+    S=1.15*Math.max(W/(stem*fs),H/(fs*.7));
+    tag.style.top=(H/2+fs*.5+14)+"px";
+    word.style.transform=prev;
+    var mobile=W<=760;z0=mobile?.85:1;z1=mobile?.95:1.5;
+  }
+  function put(el,k,v){el.style.setProperty(k,v);}
+  function render(q){
+    var t=ss(.05,.27,q),s=Math.exp(Math.log(S)*t*t);
+    var off=+word.dataset.cx-tx,offY=+word.dataset.cy-ty,e=ss(0,.45,t);
+    put(word,"--s",s.toFixed(3));put(word,"--dx",(off*e).toFixed(1)+"px");put(word,"--dy",(offY*e).toFixed(1)+"px");
+    put(word,"--veil",(1-ss(.8,1,t)).toFixed(3));
+    word.style.display=t>=1?"none":"";
+    put(st,"--tag",(1-ss(.02,.07,q)).toFixed(3));
+    put(st,"--mz",(z0+(z1-z0)*ss(.05,.42,q)).toFixed(4));
+    put(st,"--dim",ss(.41,.48,q).toFixed(3));
+    put(st,"--pinOut",(1-ss(.41,.46,q)).toFixed(3));
+    pins.forEach(function(p,i){put(p,"--pop",ss(.28+i*.03,.31+i*.03,q).toFixed(3));});
+    put(st,"--tb",ss(.43,.55,q).toFixed(3));
+    put(st,"--ph",ss(.63,.73,q).toFixed(3));
+    var o=[ss(.29,.33,q)*(1-ss(.41,.44,q)),ss(.47,.51,q)*(1-ss(.63,.66,q)),ss(.67,.71,q)*(1-ss(.84,.87,q)),ss(.87,.91,q)];
+    cs.forEach(function(c,i){put(c,"--o",o[i].toFixed(3));c.classList.toggle("off",o[i]<.02);});
+  }
+
+  var cur=0,raf=0,play=null;
+  function target(){var r=rail.getBoundingClientRect(),run=r.height-st.clientHeight;return run>0?Math.max(0,Math.min(1,-r.top/run)):1;}
+  // con inercia: la rueda salta de a 100px y sin esto se ve a los tirones
+  function loop(){raf=0;var g=target();cur+=(g-cur)*.14;if(Math.abs(g-cur)<.0004)cur=g;render(cur);if(cur!==g)raf=requestAnimationFrame(loop);}
+  // al entrar, la página baja sola hasta el primer texto; si la persona toca algo, manda ella
+  var EV=["wheel","touchstart","keydown","pointerdown"];
+  function cancel(){if(!play)return;play=null;EV.forEach(function(e){removeEventListener(e,cancel,true);});}
+  function autoplay(){
+    var r=rail.getBoundingClientRect(),run=r.height-st.clientHeight,y0=scrollY,y1=r.top+scrollY+.33*run,t0=0,D=2600,me={};
+    play=me;EV.forEach(function(e){addEventListener(e,cancel,{capture:true,passive:true});});
+    function step(t){
+      if(play!==me)return;if(!t0)t0=t;
+      var k=Math.min(1,(t-t0)/D),e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;
+      scrollTo(0,y0+(y1-y0)*e);
+      if(k<1)requestAnimationFrame(step);else cancel();
+    }
+    setTimeout(function(){if(play===me)requestAnimationFrame(step);},700);
+  }
+  var listo=false;
+  function init(){
+    if(listo)return;listo=true;
+    fit();cur=calm?1:target();render(cur);
+    if(calm)return;
+    addEventListener("scroll",function(){if(!raf)raf=requestAnimationFrame(loop);},{passive:true});
+    addEventListener("resize",function(){fit();render(cur);});
+    if(scrollY<5&&!location.hash)autoplay();
+  }
+  if("scrollRestoration" in history)history.scrollRestoration="manual";
+  // la L se mide del glifo: esperar a Anton (con tope, por si la red tarda)
+  if(document.fonts&&document.fonts.load){document.fonts.load('100px "Anton"').then(init,init);setTimeout(init,2500);}else init();
+
+  // barra: clara cuando termina la escena
+  var top=$("top");
+  function barra(){var b=rail.getBoundingClientRect().bottom;top.classList.toggle("claro",b<64);}
+  addEventListener("scroll",barra,{passive:true});barra();
+})();
+
+/* ===================== Demo: datos de ejemplo de cuatro clientes ===================== */
+var CLIENTES=[
+  {id:"aguada",nombre:"Est. La Aguada",lugar:"La Para",lotesN:14,costoHa:412,
+   cultivos:[["Soja 1ra",520,214,22.4],["Maíz",380,168,71.0],["Trigo / Soja 2da",240,131,null],["Girasol",100,-38,23.9]],
+   lotes:[["Lote 3",62],["Lote 4",128],["La Loma",54],["El Bajo",96],["Lote 7",80]]},
+  {id:"ferreyra",nombre:"Hnos. Ferreyra",lugar:"Marull",lotesN:9,costoHa:455,
+   cultivos:[["Soja 1ra",410,236,20.8],["Maíz",300,191,68.5],["Sorgo",150,74,45.0]],
+   lotes:[["Potrero 1",70],["Potrero 2",85],["La Isla",110],["El Monte",45]]},
+  {id:"mirador",nombre:"El Mirador S.A.",lugar:"Balnearia",lotesN:22,costoHa:438,
+   cultivos:[["Soja 1ra",900,198,23.1],["Maíz",700,152,74.2],["Trigo / Soja 2da",500,118,null]],
+   lotes:[["Norte 1",150],["Norte 2",140],["Sur 1",180],["La Ruta",95],["El Tambo",120]]},
+  {id:"anibal",nombre:"Don Aníbal",lugar:"La Para",lotesN:5,costoHa:389,
+   cultivos:[["Soja 1ra",260,241,19.6],["Maíz",150,-12,76.3]],
+   lotes:[["La Casa",60],["El Fondo",110],["La Laguna",90],["El Camino",150]]}
+];
+var PRODUCTOS=[{p:"Glifosato 66,2 %",dosis:1.8,precio:4.2,u:"l"},{p:"2,4-D éster",dosis:0.5,precio:6.8,u:"l"},{p:"Coadyuvante",dosis:0.1,precio:9.5,u:"l"}];
+var LABOR=9; // US$/ha de la aplicación
+
+var calma=matchMedia("(prefers-reduced-motion:reduce)").matches;
+var nf=new Intl.NumberFormat("es-AR"),nf1=new Intl.NumberFormat("es-AR",{minimumFractionDigits:1,maximumFractionDigits:1});
+function usd(v){return (v<0?"−":"")+"US$ "+nf.format(Math.round(Math.abs(v)));}
+function $(i){return document.getElementById(i);}
+function esc(s){var d=document.createElement("div");d.textContent=s;return d.innerHTML;}
+
+// todo lo del cliente sale de acá, para que panel y chat den siempre lo mismo
+function cuentas(c){
+  var ha=0,margen=0;
+  c.cultivos.forEach(function(k){ha+=k[1];margen+=k[1]*k[2];});
+  return {ha:ha,margen:margen,roi:margen/(c.costoHa*ha)*100};
+}
+
+// números que cuentan hasta su valor
+function contar(el,hasta,fmt){
+  if(calma){el.textContent=fmt(hasta);return;}
+  var desde=+(el.dataset.v||0),t0=performance.now(),D=700;el.dataset.v=hasta;
+  (function f(t){var k=Math.min(1,(t-t0)/D),e=1-Math.pow(1-k,3);el.textContent=fmt(desde+(hasta-desde)*e);if(k<1)requestAnimationFrame(f);})(t0);
+}
+
+var actual=CLIENTES[0];
+
+/* ---------- 1. Lista de clientes y panel ---------- */
+(function(){
+  var cont=document.querySelector(".clientes");
+  CLIENTES.forEach(function(c){
+    var b=document.createElement("button");b.type="button";b.className="cli";b.dataset.id=c.id;
+    b.innerHTML="<span><b>"+esc(c.nombre)+"</b><small>"+esc(c.lugar)+" · "+nf.format(cuentas(c).ha)+" ha</small></span><span class='ir'></span>";
+    b.addEventListener("click",function(){elegir(c);});
+    cont.appendChild(b);
+  });
+})();
+
+function pintarPanel(){
+  var c=actual,k=cuentas(c);
+  $("pNombre").textContent=c.nombre;
+  $("pSub").textContent=c.lugar+" · "+c.lotesN+" lotes · Campaña 25/26";
+  var m=$("kMargen");m.className=k.margen<0?"neg":"pos";
+  contar(m,k.margen,usd);
+  contar($("kCosto"),c.costoHa,usd);
+  contar($("kRoi"),k.roi,function(v){return nf.format(Math.round(v))+" %";});
+  contar($("kHa"),k.ha,function(v){return nf.format(Math.round(v));});
+  var max=Math.max.apply(null,c.cultivos.map(function(x){return Math.abs(x[2]);}));
+  var html=c.cultivos.map(function(x){
+    return "<div class='barra"+(x[2]<0?" mala":"")+"'><span>"+esc(x[0])+"<small>"+nf.format(x[1])+" ha</small></span>"+
+      "<span class='riel'><i data-w='"+(Math.abs(x[2])/max*100).toFixed(1)+"'></i></span>"+
+      "<span class='v "+(x[2]<0?"neg":"pos")+"'>"+usd(x[2])+"<small>por ha</small></span></div>";
+  }).join("");
+  $("barras").innerHTML=html;
+  requestAnimationFrame(function(){requestAnimationFrame(function(){
+    [].forEach.call(document.querySelectorAll("#barras i"),function(i){i.style.width=i.dataset.w+"%";});
+  });});
+}
+
+function elegir(c){
+  actual=c;
+  [].forEach.call(document.querySelectorAll(".cli"),function(b){
+    var on=b.dataset.id===c.id;b.setAttribute("aria-pressed",on);b.querySelector(".ir").textContent=on?"Estás acá":"Entrar →";
+  });
+  var p=$("panel");
+  if(calma){pintarPanel();}else{p.classList.add("cambiando");setTimeout(function(){pintarPanel();p.classList.remove("cambiando");},200);}
+  receta(false);
+}
+
+/* ---------- 2. Reparto y receta: los mismos tres lotes de la captura ---------- */
+var LOTES=[["Lote 1",100],["Lote 2",150],["Lote 3",200]];
+var elegidos={};
+function armarReparto(){
+  LOTES.forEach(function(l){elegidos[l[0]]=true;});
+  $("chips").innerHTML="";
+  LOTES.forEach(function(l){
+    var b=document.createElement("button");b.type="button";b.className="chip-lote";
+    b.setAttribute("aria-pressed",elegidos[l[0]]);
+    b.innerHTML=esc(l[0])+"<small>"+l[1]+" ha</small>";
+    b.addEventListener("click",function(){
+      var quedan=Object.keys(elegidos).filter(function(k){return elegidos[k];}).length;
+      if(elegidos[l[0]]&&quedan===1)return; // al menos un lote
+      elegidos[l[0]]=!elegidos[l[0]];b.setAttribute("aria-pressed",elegidos[l[0]]);receta(true);
+    });
+    $("chips").appendChild(b);
+  });
+  receta(false);
+}
+(function(){
+  var html=PRODUCTOS.map(function(p,i){
+    return "<div class='prod'><label for='d"+i+"'>"+esc(p.p)+"</label><input id='d"+i+"' type='number' inputmode='decimal' min='0' max='20' step='0.1' value='"+p.dosis+"'><span class='u'>"+p.u+" / ha</span></div>";
+  }).join("")+"<div class='prod'><label>Labor de aplicación</label><span style='text-align:right' class='num'>"+usd(LABOR)+"</span><span class='u'>por ha</span></div>";
+  $("prods").innerHTML=html;
+  PRODUCTOS.forEach(function(p,i){$("d"+i).addEventListener("input",function(){var v=parseFloat(this.value.replace(",","."));p.dosis=isNaN(v)||v<0?0:Math.min(v,20);receta(true);});});
+})();
+function receta(flash){
+  var c=actual,ls=LOTES.filter(function(l){return elegidos[l[0]];}),ha=ls.reduce(function(a,l){return a+l[1];},0);
+  var porHa=LABOR+PRODUCTOS.reduce(function(a,p){return a+p.dosis*p.precio;},0);
+  $("rCostoHa").textContent=usd(porHa)+" / ha";
+  $("rcCliente").textContent=c.nombre;
+  $("rcLotes").textContent=ls.map(function(l){return l[0];}).join(", ");
+  $("rcHa").textContent=nf.format(ha)+" ha aplicadas";
+  var f=flash&&!calma?" class='flash'":"";
+  $("rcProds").innerHTML=PRODUCTOS.map(function(p){
+    return "<tr"+f+"><td>"+esc(p.p)+"</td><td class='der'>"+nf1.format(p.dosis)+" "+p.u+"</td><td class='der'>"+nf1.format(p.dosis*ha)+" "+p.u+"</td></tr>";
+  }).join("");
+  $("rcLotesT").innerHTML=ls.map(function(l){
+    return "<tr"+f+"><td>"+esc(l[0])+"</td><td class='der'>"+l[1]+"</td><td class='der'>"+usd(l[1]*porHa)+"</td></tr>";
+  }).join("")+"<tr><td><b>Total</b></td><td class='der'><b>"+nf.format(ha)+"</b></td><td class='der'><b>"+usd(ha*porHa)+"</b></td></tr>";
+}
+
+/* ---------- 3. Recorrido por pestañas (capturas reales) ---------- */
+var GAL=[
+  {id:"tablero",tab:"Tablero",h:917,t:"La campaña en un vistazo",p:"Margen neto, rinde promedio, costos, alquileres, costo por hectárea y rinde de indiferencia. Con los precios de granos y el dólar del día, en pesos o en dólares.",alt:"Tablero de AgroPlanner con precios de granos, dólar del día y el resumen de la campaña"},
+  {id:"graficos",tab:"Gráficos",h:522,fit:1,t:"Dónde se va la plata",p:"El desglose de costos entre labores, insumos y alquileres, y los ingresos contra los costos de cada lote.",alt:"Gráfico de torta con el desglose de costos y gráfico de barras de ingresos contra costos por lote"},
+  {id:"lotes-margen",tab:"Margen por lote",h:552,fit:1,t:"Cada lote con su número",p:"Margen neto por hectárea, retorno, ingresos, labores, insumos, alquiler y rinde de indiferencia de cada lote.",alt:"Tarjetas de lotes con margen por hectárea, retorno y rinde de indiferencia"},
+  {id:"mapa",tab:"Mapa",h:539,fit:1,t:"Los lotes sobre la imagen satelital",p:"Cada lote ubicado en el mapa, con una capa de radar de lluvia para ver qué se viene.",alt:"Mapa satelital con los lotes marcados"},
+  {id:"lotes-lista",tab:"Lotes",h:664,t:"Cultivo, campaña y clima de cada lote",p:"Tenencia, ubicación, el clima de hoy en cada lote y su régimen de lluvias. Desde acá se abre la campaña nueva.",alt:"Listado de lotes con campaña, cultivo, tenencia, ubicación y clima actual"},
+  {id:"costos",tab:"Costos y labores",h:958,t:"Cada gasto con su lote y su campaña",p:"Totales por etapa (siembra, cosecha, pulverización, fertilización), filtros por campaña y lote, y lo pagado en dólares al lado de cada gasto.",alt:"Matriz de costos y labores con totales por etapa y la lista de gastos"},
+  {id:"produccion",tab:"Producción",h:958,t:"Cosechas y ventas",p:"Kilos entregados, precio y lo ingresado por lote y campaña, con lo vendido en dólares.",alt:"Registro de cosechas y ventas por lote"},
+  {id:"alquileres",tab:"Alquileres",h:1124,t:"Alquileres y quintales a pizarra",p:"Pagos de alquiler por lote y campaña, el tipo de cambio de cada mes y una calculadora del alquiler a precio pizarra.",alt:"Pagos de alquiler registrados y calculadora de alquiler a pizarra"},
+  {id:"clima",tab:"Clima",h:1636,t:"La lluvia histórica del lote",p:"Precipitación anual y el detalle mes por mes de los últimos años, para poner cada campaña en contexto.",alt:"Gráfico de lluvia anual histórica y tabla mensual en milímetros"}
+];
+(function(){
+  var tabs=$("galTabs"),img=$("galImg"),gal=document.querySelector(".gal"),cur=0,timer=0,auto=!calma,DUR=7000,visible=false;
+  GAL.forEach(function(g,i){
+    var b=document.createElement("button");b.type="button";b.setAttribute("role","tab");b.id="tab-"+g.id;
+    b.innerHTML=esc(g.tab)+"<i></i>";b.style.setProperty("--dur",DUR+"ms");
+    b.addEventListener("click",function(){parar();mostrar(i);});
+    b.addEventListener("keydown",function(e){
+      if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();parar();var n=(i+(e.key==="ArrowRight"?1:-1)+GAL.length)%GAL.length;mostrar(n);tabs.children[n].focus();}
+    });
+    tabs.appendChild(b);
+  });
+  // precarga, así el cambio no parpadea
+  GAL.forEach(function(g){var im=new Image();im.src="assets/img/asesores/cap-"+g.id+".webp";});
+  function mostrar(i){
+    cur=i;var g=GAL[i];
+    [].forEach.call(tabs.children,function(b,k){b.setAttribute("aria-selected",k===i);b.tabIndex=k===i?0:-1;});
+    var b=tabs.children[i];
+    // la pestaña activa a la vista, sin mover la página
+    tabs.scrollTo({left:b.offsetLeft-tabs.clientWidth/2+b.clientWidth/2,behavior:calma?"auto":"smooth"});
+    $("galT").textContent=g.t;$("galP").textContent=g.p;
+    img.classList.add("saliendo");
+    setTimeout(function(){
+      img.src="assets/img/asesores/cap-"+g.id+".webp";img.height=g.h;img.alt=g.alt;
+      img.classList.toggle("contener",!!g.fit);img.classList.remove("saliendo");
+    },calma?0:180);
+    programar();
+  }
+  function programar(){clearTimeout(timer);if(auto&&visible)timer=setTimeout(function(){mostrar((cur+1)%GAL.length);},DUR);}
+  function parar(){auto=false;clearTimeout(timer);gal.classList.add("quieta");}
+  if(!auto)gal.classList.add("quieta");
+  // avanza sola sólo mientras se ve
+  if("IntersectionObserver" in window){
+    new IntersectionObserver(function(es){visible=es[0].isIntersecting;if(visible)mostrar(cur);else clearTimeout(timer);},{threshold:.35}).observe(gal);
+  }
+  mostrar(0);
+})();
+
+/* ---------- Cafrita: pregunta o carga ---------- */
+(function(){
+  var bs=document.querySelectorAll(".cambio button"),img=$("chatImg");
+  [].forEach.call(bs,function(b){
+    b.addEventListener("click",function(){
+      [].forEach.call(bs,function(x){x.setAttribute("aria-selected",x===b);});
+      img.classList.add("saliendo");
+      setTimeout(function(){img.src="assets/img/asesores/"+b.dataset.img+".webp";img.alt=b.dataset.alt;img.classList.remove("saliendo");},calma?0:160);
+    });
+  });
+  new Image().src="assets/img/asesores/cap-chat-carga.webp";
+})();
+
+/* ---------- 4. Rinde de indiferencia ---------- */
+(function(){
+  var sc=$("sCosto"),sp=$("sPrecio"),sr=$("sRinde");
+  function calc(){
+    var costo=+sc.value,precio=+sp.value,rinde=+sr.value,porQq=precio/10,ind=costo/porQq,margen=rinde*porQq-costo;
+    $("vCosto").textContent=usd(costo);$("vPrecio").textContent="US$ "+precio+" / t";$("vRinde").textContent=rinde+" qq/ha";
+    document.querySelector(".ri-big").innerHTML=nf1.format(ind)+" <span>qq/ha</span>";
+    var tope=Math.max(ind,rinde)*1.25,pi=ind/tope*100,pe=rinde/tope*100;
+    $("riZona").style.width=pi+"%";$("riMi").style.left=pi+"%";$("riMe").style.left=pe+"%";
+    // si las marcas se pisan, el texto de "esperado" va arriba
+    $("riMe").querySelector("span").style.top=Math.abs(pi-pe)<14?"-24px":"36px";
+    $("riMargen").innerHTML=margen>=0?"Con "+rinde+" qq/ha quedan <strong class='pos'>"+usd(margen)+" por ha</strong>.":"Con "+rinde+" qq/ha se pierden <strong class='neg'>"+usd(-margen)+" por ha</strong>.";
+  }
+  [sc,sp,sr].forEach(function(s){s.addEventListener("input",calc);});calc();
+})();
+
+/* ---------- Aparecer al llegar ---------- */
+(function(){
+  var els=document.querySelectorAll(".sube");
+  if(!("IntersectionObserver" in window)||calma){[].forEach.call(els,function(e){e.classList.add("visto");});return;}
+  var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("visto");io.unobserve(e.target);}});},{rootMargin:"0px 0px -12% 0px"});
+  [].forEach.call(els,function(e){io.observe(e);});
+})();
+
+armarReparto();
+elegir(CLIENTES[0]);
+</script>
+</body>
+</html>
