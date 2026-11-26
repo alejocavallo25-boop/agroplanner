@@ -30,7 +30,7 @@ consulta filtra por `usuario_id` de la sesión.
 | `migrations/` | Ver `migrations/LEEME.md`: sólo se corre `esquema_completo.sql`. |
 | `includes/ia.php` | Cadena de IA gratis (Gemini → Groq → OpenRouter). Ver "IA" abajo. |
 | `includes/asesor.php` | Cuentas de asesor: cambio de cuenta, vínculos y firma. Ver "Asesores". |
-| `asesores.html` | Página pública para agrónomos/asesores. Abre con la escena de AgroPlanner del portfolio (`C:\Proyectos\portfolio`; imágenes en `assets/img/asesores/`, Anton en `assets/fonts/`); abajo, capturas reales de la demo de producción (`cap-*`, `cel-*`: sacarlas con viewport alto, porque en `full_page` el menú lateral se abre y tapa) y demos con datos inventados. Franco Rossi es un asesor real: sin frases ni matrícula inventadas. Sólo promete lo que la app ya hace. |
+| `asesores.html` | Página pública para agrónomos/asesores. Abre con la escena de AgroPlanner del portfolio (`C:\Proyectos\portfolio`; imágenes en `assets/img/asesores/`, Anton en `assets/fonts/`); abajo, capturas reales de la demo de producción (`cap-*`, `cel-*`: sacarlas con viewport alto, porque en `full_page` el menú lateral se abre y tapa) y demos con datos inventados. No nombra asesores reales (pedido del usuario): dice que "varios profesionales" ya la usan. Sólo promete lo que la app ya hace. |
 
 ## El chat (`includes/motor.php`)
 

@@ -272,11 +272,6 @@ input[type=range]{width:100%;accent-color:var(--g-600);height:28px}
 .regla h3{font-size:1.22rem}
 @media (max-width:760px){.reglas{grid-template-columns:1fr}}
 
-/* --- Franco --- */
-.franco{display:grid;grid-template-columns:auto 1fr;gap:36px;align-items:center;max-width:900px}
-.franco .ini{width:132px;height:132px;border-radius:50%;background:var(--g-700);color:var(--n-0);display:grid;place-items:center;font-family:var(--font-display);font-size:3rem}
-.franco h2{margin-bottom:10px}
-@media (max-width:640px){.franco{grid-template-columns:1fr;gap:20px}.franco .ini{width:96px;height:96px;font-size:2.2rem}}
 
 /* --- Cierre --- */
 .cierre{background:#071009;color:var(--ink);padding:110px 0 96px;position:relative;overflow:hidden}
@@ -440,7 +435,7 @@ section.celus{background:#071009;color:var(--ink);overflow:hidden}
 
     <div class="app demo sube">
       <div class="clientes" role="group" aria-label="Clientes del asesor">
-        <h4>Mis clientes · Franco Rossi</h4>
+        <h4>Mis clientes</h4>
         <!-- se arma desde CLIENTES -->
       </div>
       <div class="panel" id="panel" aria-live="polite">
@@ -518,8 +513,8 @@ section.celus{background:#071009;color:var(--ink);overflow:hidden}
             <tbody id="rcLotesT"></tbody>
           </table>
           <div class="firma">
-            <div class="logo" aria-hidden="true">FR</div>
-            <div><b>Franco Rossi</b><small>Asesor agronómico</small></div>
+            <div class="logo" aria-hidden="true">TU</div>
+            <div><b>Tu nombre y apellido</b><small>Ing. Agr. · tu matrícula y tu teléfono</small></div>
           </div>
         </div>
       </div>
@@ -626,16 +621,13 @@ section.celus{background:#071009;color:var(--ink);overflow:hidden}
   </div>
 </section>
 
-<!-- ===== Franco ===== -->
+<!-- ===== Ya trabajan así ===== -->
 <section class="blanca">
   <div class="wrap">
-    <div class="franco sube">
-      <div class="ini" aria-hidden="true">FR</div>
-      <div>
-        <span class="kicker">Ya trabaja así</span>
-        <h2>Franco Rossi asesora a sus clientes con AgroPlanner.</h2>
-        <p class="lead">Los ejemplos de esta página siguen su forma de trabajar: entra al campo de cada cliente, carga lo que se hizo y entrega las recetas y los informes con su firma. Los clientes y los números que se ven acá son inventados.</p>
-      </div>
+    <div class="intro sube" style="margin-bottom:0">
+      <span class="kicker">Ya trabajan así</span>
+      <h2>Varios profesionales ya asesoran a sus clientes con AgroPlanner.</h2>
+      <p class="lead">Entran al campo de cada cliente, cargan lo que se hizo y entregan las recetas y los informes con su firma. Los clientes y los números de los ejemplos de esta página son inventados.</p>
     </div>
   </div>
 </section>
