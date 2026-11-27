@@ -112,6 +112,10 @@ foreach ($cultivos_data as $esp => $data) {
 }
 $pe_min = $pe_por_lote ? min($pe_por_lote) : 0;
 $pe_max = $pe_por_lote ? max($pe_por_lote) : 0;
+/* Pedido del usuario: en la etiqueta va un solo número, el promedio (costo total
+   / precio promedio / ha). Es el mismo `punto_equilibrio_kg_ha` que contesta el
+   chat, para que no den distinto. El detalle por lote queda en el tooltip. */
+$pe_prom = (float)$stats['punto_equilibrio_kg_ha'];
 
 // ── Datos para gráficos ───────────────────────────────────────────
 // Dona: desglose de costos globales
@@ -626,17 +630,15 @@ require_once 'includes/header.php';
                  lotes va el rango, porque cada lote empata con un rinde distinto. */ ?>
         <a href="produccion.php" class="pe-flotante"
            title="<?= $pe_por_lote && round($pe_min) !== round($pe_max)
-                ? 'Según el lote, de ' . htmlspecialchars(array_search($pe_min, $pe_por_lote)) . ' a ' . htmlspecialchars(array_search($pe_max, $pe_por_lote))
+                ? 'Promedio por ha. Según el lote, de ' . number_format($pe_min, 0, ',', '.') . ' (' . htmlspecialchars(array_search($pe_min, $pe_por_lote)) . ') a ' . number_format($pe_max, 0, ',', '.') . ' kg/ha (' . htmlspecialchars(array_search($pe_max, $pe_por_lote)) . ')'
                 : 'Rinde para cubrir los gastos' ?>">
             <i class="fas fa-scale-balanced"></i>
             <span>Rinde de indiferencia</span>
             <strong>
-                <?php if (!$pe_por_lote): ?>
+                <?php if ($pe_prom <= 0): ?>
                     — <small>(requiere ventas)</small>
-                <?php elseif (round($pe_min) === round($pe_max)): ?>
-                    <?= number_format($pe_max, 0, ',', '.') ?> <small>kg/ha</small>
                 <?php else: ?>
-                    <?= number_format($pe_min, 0, ',', '.') ?>–<?= number_format($pe_max, 0, ',', '.') ?> <small>kg/ha</small>
+                    <?= number_format($pe_prom, 0, ',', '.') ?> <small>kg/ha</small>
                 <?php endif; ?>
             </strong>
         </a>
