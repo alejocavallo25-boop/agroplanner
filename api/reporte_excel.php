@@ -340,7 +340,6 @@ if ($tipo === 'operaciones') {
         ['t' => 'Kg cosechados', 'a' => 'd'],
         ['t' => 'Rinde indif. (kg/ha)', 'a' => 'd'],
     ];
-    $tot_labores = 0.0; $tot_insumos = 0.0;
     $indiferencias = [];
     foreach ($cultivos as $especie => $d) {
         foreach ($d['lotes'] as $l) {
@@ -348,8 +347,6 @@ if ($tipo === 'operaciones') {
             $c = rentabilidad_lote($l);
             $labores = (float)($l['labores'] ?? 0);
             $insumos = (float)($l['insumos'] ?? 0);
-            $tot_labores += $labores;
-            $tot_insumos += $insumos;
             $porHa = fn(float $v): float => $c['sup'] > 0 ? $v / $c['sup'] : 0.0;
             // Retorno: cuánto deja el margen sobre lo que costó ponerlo.
             $roi = $c['costo_total'] > 0 ? $c['margen_total'] / $c['costo_total'] * 100 : 0.0;
@@ -369,26 +366,31 @@ if ($tipo === 'operaciones') {
             ];
         }
     }
+    /* El resumen es el del panel (index.php) y el del PDF: ingresos brutos,
+       costo total y margen neto, y los tres por ha. Si el panel cambia, esto
+       cambia con él. */
+    $ha_x   = (float)($stats['hectareas'] ?? 0);
+    $costo_total_x = (float)($stats['costos_directos'] ?? 0) + (float)($stats['costos_alquiler'] ?? 0);
+    $porHaX = fn(float $v): string => $ha_x > 0 ? $sim . xls_num($v / $ha_x) : '—';
     $resumen = [
-        'Ingresos'        => $sim . xls_num($stats['ingresos'] ?? 0),
-        'Labores'         => $sim . xls_num($tot_labores),
-        'Insumos'         => $sim . xls_num($tot_insumos),
-        'Costos directos' => $sim . xls_num($stats['costos_directos'] ?? 0),
-        'Alquileres'      => $sim . xls_num($stats['costos_alquiler'] ?? 0),
-        'Margen neto'     => $sim . xls_num($stats['margen_neto'] ?? 0),
-        'Hectáreas'       => xls_num($stats['hectareas'] ?? 0, 1),
-        'Rinde promedio'  => xls_num($stats['rendimiento_ha'] ?? 0, 0) . ' kg/ha',
-        'Costo por ha'    => $sim . xls_num($stats['costo_por_ha'] ?? 0),
-        'Lotes'           => count($filas),
+        'Ingresos brutos'      => $sim . xls_num($stats['ingresos'] ?? 0),
+        'Costo total'          => $sim . xls_num($costo_total_x),
+        'Margen neto'          => $sim . xls_num($stats['margen_neto'] ?? 0),
+        'Ingresos brutos / ha' => $porHaX((float)($stats['ingresos'] ?? 0)),
+        'Costo total / ha'     => $porHaX($costo_total_x),
+        'Margen neto / ha'     => $porHaX((float)($stats['margen_neto'] ?? 0)),
+        'Hectáreas'            => xls_num($ha_x, 1),
     ];
-    /* El rinde de indiferencia va como rango y no como promedio, igual que el
-       panel y que el PDF: un promedio entre un lote que necesita 440 kg/ha y
-       otro que necesita 1.500 no describe a ninguno de los dos. */
-    if ($indiferencias) {
-        $resumen['Rinde de indiferencia'] = count($indiferencias) > 1
-            ? xls_num(min($indiferencias), 0) . ' a ' . xls_num(max($indiferencias), 0) . ' kg/ha'
-            : xls_num($indiferencias[0], 0) . ' kg/ha';
-    }
+    /* Rinde de indiferencia: el promedio, igual que el panel (el mismo número
+       que contesta el chat), con el rango por lote al lado. */
+    $pe_prom = (float)($stats['punto_equilibrio_kg_ha'] ?? 0);
+    $resumen['Rinde de indiferencia'] = $pe_prom > 0
+        ? xls_num($pe_prom, 0) . ' kg/ha (promedio)'
+          . (count($indiferencias) > 1 && round(min($indiferencias)) !== round(max($indiferencias))
+              ? ' · según el lote, de ' . xls_num(min($indiferencias), 0) . ' a ' . xls_num(max($indiferencias), 0) . ' kg/ha'
+              : '')
+        : '— (requiere ventas)';
+    $resumen['Lotes'] = count($filas);
 
 } else {
     header('Content-Type: text/plain; charset=utf-8');

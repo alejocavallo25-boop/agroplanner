@@ -326,8 +326,47 @@ function motor_factor_moneda(PDO $pdo, int $uid, string $tabla): string {
  * En las recetas el costo_total incluye además la mano de obra, así que se le
  * descuenta igual que en getGlobalStats(): sólo se reparte la parte de insumos.
  */
-function motor_gasto_por_insumo(PDO $pdo, int $uid, string $ciclo, ?int $lote, ?string $cultivo, string $tipoInsumo): float {
+function motor_gasto_por_insumo(PDO $pdo, int $uid, string $ciclo, ?int $lote, ?string $cultivo, ?string $tipoInsumo,
+                                ?array $insumo = null): float {
     $f = motor_factor_moneda($pdo, $uid, 'o');
+    /* Por insumo puntual ($insumo = uno o varios, como los arma
+       motor_insumo_de_lista()): los renglones con ese id, y también los escritos
+       a mano con el mismo nombre ("sin descontar stock"), que son el mismo
+       producto aunque no estén vinculados. */
+    if ($insumo !== null) {
+        $ids     = array_map('intval', (array)$insumo['id']);
+        $nombres = $insumo['nombres'] ?? [$insumo['nombre']];
+        $ph  = fn(array $a) => implode(',', array_fill(0, count($a), '?'));
+        $sql = "SELECT SUM(
+                    (CASE WHEN o.tipo_componente = 'receta_labor'
+                          THEN o.costo_total - (o.precio_unitario * o.cantidad_ha)
+                          ELSE o.costo_total END)
+                    * ((oi.cantidad_ha * oi.precio_unitario) / tot.suma)
+                    * $f
+                ) AS total
+                FROM operaciones o
+                INNER JOIN operacion_insumos oi ON oi.operacion_id = o.id
+                INNER JOIN (
+                    SELECT operacion_id, SUM(cantidad_ha * precio_unitario) AS suma
+                      FROM operacion_insumos
+                     GROUP BY operacion_id
+                ) tot ON tot.operacion_id = o.id
+                LEFT JOIN cultivos c ON o.cultivo_id = c.id "
+                . dolar_sql_join('o', 'fecha', 'dmo')
+                . " WHERE (o.campania_operacion = ? OR c.ciclo = ?) AND o.usuario_id = ? AND tot.suma > 0
+                  AND (oi.insumo_id IN (" . $ph($ids) . ")
+                       OR (oi.insumo_id IS NULL AND oi.nombre_libre COLLATE utf8mb4_unicode_ci IN (" . $ph($nombres) . ")))";
+        $params = array_merge([$ciclo, $ciclo, $uid], $ids, $nombres);
+        if ($lote !== null) { $sql .= " AND o.lote_id = ?"; $params[] = $lote; }
+        if ($cultivo !== null) {
+            $sql .= " AND COALESCE(NULLIF(c.nombre, ''), NULLIF(o.cultivo_operacion, ''), 'Sin Especificar') COLLATE utf8mb4_unicode_ci = ?";
+            $params[] = $cultivo;
+        }
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        return (float)($stmt->fetchColumn() ?: 0);
+    }
+
     $sql = "SELECT SUM(
                 (CASE WHEN o.tipo_componente = 'receta_labor'
                       THEN o.costo_total - (o.precio_unitario * o.cantidad_ha)
@@ -1691,10 +1730,36 @@ function motor_responder(PDO $pdo, int $usuarioId, string $pregunta, array $cont
                 } elseif ($campo === 'insumo_nombre') {
                     $n = trim(preg_replace('/\s+/u', ' ', $pregunta));
 
-                    if (motor_normalizar($n) === motor_normalizar(MOTOR_INSUMO_LIBRE)) {
-                        /* Tocó "No está en la lista". No se llena el casillero: se
-                           vuelve a preguntar, ahora sin los chips, para que escriba. */
+                    /* "sin descontar stock" en la respuesta ("glifosato sin descontar
+                       stock") vale lo mismo que tocar el chip de escribirlo a mano. */
+                    $pideSinStock = motor_dice_sin_stock($n);
+                    if ($pideSinStock) $n = motor_sin_frase_stock($n);
+
+                    if (motor_normalizar($n) === motor_normalizar(MOTOR_INSUMO_LIBRE)
+                        || ($pideSinStock && $n === '')) {
+                        /* Tocó el chip de escribirlo a mano. No se llena el casillero:
+                           se vuelve a preguntar, ahora sin los chips, para que escriba. */
                         $slots['insumo_libre'] = 1;
+                    } elseif ($pideSinStock || !empty($slots['insumo_libre'])) {
+                        /* A MANO AUNQUE ESTÉ EN EL CATÁLOGO. Antes, si después del chip
+                           escribía el nombre exacto de uno cargado, se vinculaba igual:
+                           descontaba stock y le ponía el precio del catálogo, que era
+                           justo lo que el productor quería evitar. Ahora no se vincula
+                           y el precio se pregunta. Del catálogo se toma sólo el nombre
+                           bien escrito y la unidad, para que las preguntas digan
+                           "¿a cuánto el litro?". */
+                        if ($n !== '' && mb_strlen($n) <= 150) {
+                            $slots['insumo_libre']  = 1;
+                            $slots['insumo_id']     = 0;
+                            $slots['insumo_nombre'] = $n;
+                            foreach ($catalogoAlta as $ins) {
+                                if (motor_normalizar($ins['nombre']) === motor_normalizar($n)) {
+                                    $slots['insumo_nombre'] = $ins['nombre'];
+                                    if (!empty($ins['unidad_medida'])) $slots['insumo_unidad'] = $ins['unidad_medida'];
+                                    break;
+                                }
+                            }
+                        }
                     } else {
                         /* ¿Es uno del catálogo? Se compara contra el nombre exacto y
                            después con tolerancia, igual que con los lotes: el chip
@@ -2674,7 +2739,13 @@ function motor_responder(PDO $pdo, int $usuarioId, string $pregunta, array $cont
                  || ($rubroTxt !== null && motor_pide_por_hectarea($texto) && !motor_pide_plata($texto));
 
     if ($pideCantidad || motor_pide_stock($texto) || $precioInsumo !== null) {
-        $unIns  = motor_insumo_nombrado($pdo, $usuarioId, $texto);
+        /* Si se parece a más de un insumo, primero se pregunta cuál. */
+        $resIns = motor_resolver_insumo($pdo, $usuarioId, $texto, $lotes, $cultivo);
+        if ($resIns['elegir']) {
+            return motor_respuesta_elegir_insumo($pregunta, $texto, $resIns['elegir'],
+                ['ciclo' => $campania, 'lote' => $loteId, 'cultivo' => $cultivo, 'metrica' => null]);
+        }
+        $unIns  = $resIns['insumo'] ?? motor_insumo_nombrado($pdo, $usuarioId, $texto);
         /* El insumo nombrado ya dice su rubro. Filtrar además por el rubro que
            sugiere la palabra dejaba afuera al insumo cuando el catálogo lo tiene
            en otro: una "Urea" cargada como "Otro" no aparecía en "precio de la urea". */
@@ -2805,7 +2876,7 @@ function motor_responder(PDO $pdo, int $usuarioId, string $pregunta, array $cont
             }
 
             $qué  = $unIns ? $unIns['nombre'] : ($rubro ? $rubro['etiqueta'] : 'insumos');
-            $unico = count($filas) === 1 || $unIns !== null;
+            $unico = count($filas) === 1 || ($unIns !== null && !is_array($unIns['id']));
             return [
                 'ok' => true, 'tipo' => 'consumo_insumo',
                 'respuesta' => 'En ' . $campania . ' usaste ' . $cant($total) . $unidad($uni)
@@ -3244,17 +3315,30 @@ function motor_responder(PDO $pdo, int $usuarioId, string $pregunta, array $cont
     $pideGasto = $metricaPedida === null
               || in_array($metricaPedida, ['costos_directos', 'costo_por_ha'], true);
 
-    $grupo   = $pideGasto ? motor_detectar_dimension($texto, motor_grupos()) : null;
+    /* Un insumo del catálogo gana sobre el rubro: "¿cuánto gasté de glifosato?"
+       pide ESE producto, no todo agroquímicos (antes salía el total del rubro).
+       Si se parece a más de uno, se pregunta cuál antes de dar un número. */
+    $insGasto = null;
+    if ($pideGasto) {
+        $resIns = motor_resolver_insumo($pdo, $usuarioId, $texto, $lotes, $cultivo);
+        if ($resIns['elegir']) {
+            return motor_respuesta_elegir_insumo($pregunta, $texto, $resIns['elegir'],
+                ['ciclo' => $campania, 'lote' => $loteId, 'cultivo' => $cultivo, 'metrica' => 'costos_directos']);
+        }
+        $insGasto = $resIns['insumo'];
+    }
+
+    $grupo   = ($pideGasto && !$insGasto) ? motor_detectar_dimension($texto, motor_grupos()) : null;
     /* El rubro del insumo se busca ANTES que el tipo de componente: "semillas" es
        más específico que "insumos", y quien pregunta por semillas quiere las
        semillas, no todos los insumos. */
-    $rubro   = ($grupo || !$pideGasto) ? null : motor_detectar_dimension($texto, motor_tipos_insumo());
-    $comp    = ($grupo || $rubro || !$pideGasto) ? null : motor_detectar_dimension($texto, motor_componentes());
+    $rubro   = ($grupo || $insGasto || !$pideGasto) ? null : motor_detectar_dimension($texto, motor_tipos_insumo());
+    $comp    = ($grupo || $rubro || $insGasto || !$pideGasto) ? null : motor_detectar_dimension($texto, motor_componentes());
 
     /* Gana el nombre más largo, como con los insumos: con "Agro" y "Agro Norte"
        cargados, "¿cuánto le pagué a Agro Norte?" es el segundo. */
     $prov = null;
-    if ($pideGasto && !$grupo && !$rubro && !$comp) {
+    if ($pideGasto && !$grupo && !$rubro && !$comp && !$insGasto) {
         foreach (motor_proveedores($pdo, $usuarioId, $campania) as $p) {
             $pn = motor_normalizar($p);
             if (motor_nombra($texto, $pn) && ($prov === null || mb_strlen($pn) > mb_strlen(motor_normalizar($prov)))) {
@@ -3263,9 +3347,10 @@ function motor_responder(PDO $pdo, int $usuarioId, string $pregunta, array $cont
         }
     }
 
-    if ($grupo || $rubro || $comp || $prov) {
+    if ($grupo || $rubro || $comp || $prov || $insGasto) {
         $extra = null;
-        if ($grupo)      { $extra = ['col' => 'grupo_gasto',     'val'  => $grupo['clave']]; $qué = 'en ' . $grupo['etiqueta']; }
+        if ($insGasto)   {                                                                   $qué = 'en ' . $insGasto['nombre']; }
+        elseif ($grupo)  { $extra = ['col' => 'grupo_gasto',     'val'  => $grupo['clave']]; $qué = 'en ' . $grupo['etiqueta']; }
         elseif ($rubro)  {                                                                   $qué = 'en ' . $rubro['etiqueta']; }
         elseif ($comp)   { $extra = ['col' => 'tipo_componente', 'vals' => motor_componentes()[$comp['clave']]['db']];
                                                                                              $qué = 'en ' . $comp['etiqueta']; }
@@ -3273,9 +3358,11 @@ function motor_responder(PDO $pdo, int $usuarioId, string $pregunta, array $cont
 
         /* El rubro no se filtra sobre la operación sino sobre sus renglones, así
            que va por su propia consulta. */
-        $monto = $rubro
-            ? motor_gasto_por_insumo($pdo, $usuarioId, $campania, $loteId, $cultivo, $rubro['clave'])
-            : motor_gasto($pdo, $usuarioId, $campania, $loteId, $cultivo, $extra);
+        $monto = $insGasto
+            ? motor_gasto_por_insumo($pdo, $usuarioId, $campania, $loteId, $cultivo, null, $insGasto)
+            : ($rubro
+                ? motor_gasto_por_insumo($pdo, $usuarioId, $campania, $loteId, $cultivo, $rubro['clave'])
+                : motor_gasto($pdo, $usuarioId, $campania, $loteId, $cultivo, $extra));
         $total = motor_gasto($pdo, $usuarioId, $campania, $loteId, $cultivo, null);
         $pct   = $total > 0 ? ($monto / $total) * 100 : 0;
 
@@ -3288,9 +3375,11 @@ function motor_responder(PDO $pdo, int $usuarioId, string $pregunta, array $cont
                    haría creer que no se compró nada: el rubro sale del catálogo de
                    Insumos, así que un insumo escrito a mano en la operación (la
                    opción "Ingresar Texto Manual") no tiene rubro y no se cuenta. */
-                'detalle' => $rubro
+                'detalle' => $insGasto
+                    ? 'Puede ser que no se haya cargado en esta campaña, o que esté en otra.'
+                    : ($rubro
                     ? 'Puede ser que no se haya cargado, o que esos insumos se hayan escrito a mano en la operación: los que no salen del catálogo de Insumos no tienen rubro.'
-                    : 'Puede ser que todavía no se haya cargado esa operación.',
+                    : 'Puede ser que todavía no se haya cargado esa operación.'),
                 'valor' => null,
                 'filtros' => ['ciclo' => $campania, 'lote' => $loteId, 'cultivo' => $cultivo, 'metrica' => 'costos_directos'],
                 'link' => motor_link($campania, $loteId, $cultivo),
@@ -3699,6 +3788,10 @@ function motor_detectar_fecha(string $texto): ?string {
 
 /** ¿Está pidiendo registrar algo, y no consultarlo? */
 function motor_pide_alta(string $t): bool {
+    /* "…que no descuente stock" no es una pregunta: sin sacarlo, ese "que" la
+       convertía en consulta y la carga no arrancaba. */
+    $t = trim(preg_replace('/\s+/u', ' ', preg_replace(MOTOR_RE_SIN_STOCK, ' ', $t)));
+
     // "cuánto gasté" es una consulta aunque tenga la palabra gasté: la pregunta
     // gana siempre, porque equivocarse para el lado de consultar no rompe nada.
     if (preg_match('/^\s*(cuanto|cuantos|cuantas|cual|que|como)\b/u', $t)) return false;
@@ -3769,7 +3862,15 @@ function motor_interpretar_alta(string $texto, string $original, array $lotes, ?
            tres productos en la misma pasada arranca por "aplicación" y los va
            agregando de a uno. */
         $slots['alta_de_frase']   = 1;
-        if ($dos['insumo']) {
+        if ($dos['insumo'] && motor_dice_sin_stock($texto)) {
+            /* Es uno del catálogo pero pidió no descontar stock ("2 lt de glifosato
+               sin descontar stock"): va a mano, sin vínculo y sin el precio del
+               catálogo; el paso a paso le pregunta a cuánto. */
+            $slots['insumo_libre']  = 1;
+            $slots['insumo_id']     = 0;
+            $slots['insumo_nombre'] = $dos['insumo']['nombre'];
+            $slots['insumo_unidad'] = $dos['insumo']['unidad_medida'] ?: $dos['unidad'];
+        } elseif ($dos['insumo']) {
             // Uno del catálogo: se vincula, descuenta stock y trae su precio.
             $slots['insumo_id']     = (int)$dos['insumo']['id'];
             $slots['insumo_nombre'] = $dos['insumo']['nombre'];
@@ -3785,7 +3886,7 @@ function motor_interpretar_alta(string $texto, string $original, array $lotes, ?
                que escribió— pero no hay precio de dónde sacarlo, así que el paso a
                paso lo va a preguntar, y no descuenta stock. */
             $slots['insumo_id']     = 0;
-            $slots['insumo_nombre'] = mb_substr($dos['nombre'], 0, 150);
+            $slots['insumo_nombre'] = mb_substr(motor_sin_frase_stock($dos['nombre']), 0, 150);
         }
     } else {
         $monto = motor_detectar_monto($original);
@@ -4744,12 +4845,12 @@ function motor_armar_alta(array $slots, array $lotes, string $campania): array {
                 }
             }
             if ($bajan)   $lineas[] = 'Descuenta del stock: ' . implode(' · ', $bajan) . '.';
-            if ($sueltos) $lineas[] = 'No descuenta stock (no está en tu catálogo): ' . implode(', ', $sueltos) . '.';
+            if ($sueltos) $lineas[] = 'No descuenta stock (cargado a mano): ' . implode(', ', $sueltos) . '.';
         } else {
             $uni = isset($slots['insumo_unidad']) ? ' ' . (motor_unidades()[$slots['insumo_unidad']] ?? '') : '';
             $lineas[] = $delCatalogo
                 ? 'Descuenta ' . number_format($cantidadTotal, 2, ',', '.') . $uni . ' del stock.'
-                : 'No descuenta stock: no está en tu catálogo de insumos.';
+                : 'No descuenta stock: está cargado a mano.';
         }
     }
 
@@ -5620,7 +5721,7 @@ function motor_sql_consumo(): string {
  * @param int|null    $insumo  Filtra por un insumo puntual del catálogo.
  */
 function motor_consumo_por_lote(PDO $pdo, int $uid, string $ciclo,
-                                ?string $rubro, ?int $insumo,
+                                ?string $rubro, $insumo,
                                 ?int $lote = null, ?string $cultivo = null): array {
     $c   = motor_sql_consumo();
     $sql = "SELECT l.nombre AS lote, l.id AS lote_id,
@@ -5634,7 +5735,7 @@ function motor_consumo_por_lote(PDO $pdo, int $uid, string $ciclo,
              WHERE o.usuario_id = ? AND o.campania_operacion = ?";
     $p = [$uid, $ciclo];
     if ($rubro)  { $sql .= " AND i.tipo_insumo = ?"; $p[] = $rubro; }
-    if ($insumo) { $sql .= " AND i.id = ?";          $p[] = $insumo; }
+    $sql .= motor_sql_insumo_ids($insumo, $p);
     if ($lote)   { $sql .= " AND o.lote_id = ?";     $p[] = $lote; }
     /* Mismo recorte por cultivo que getGlobalStats: la especie puede estar en la
        ficha del cultivo o escrita en la operación, y hay que mirar las dos. */
@@ -5665,7 +5766,7 @@ function motor_consumo_por_lote(PDO $pdo, int $uid, string $ciclo,
  * momentos del año, el promedio solo lo escondería.
  */
 function motor_precio_pagado_insumo(PDO $pdo, int $uid, string $ciclo,
-                                    ?string $rubro, ?int $insumo,
+                                    ?string $rubro, $insumo,
                                     ?int $lote = null, ?string $cultivo = null): array {
     $c   = motor_sql_consumo();
     $sql = "SELECT i.nombre AS insumo, i.unidad_medida AS unidad,
@@ -5683,7 +5784,7 @@ function motor_precio_pagado_insumo(PDO $pdo, int $uid, string $ciclo,
                AND oi.precio_unitario > 0";
     $p = [$uid, $ciclo];
     if ($rubro)  { $sql .= " AND i.tipo_insumo = ?"; $p[] = $rubro; }
-    if ($insumo) { $sql .= " AND i.id = ?";          $p[] = $insumo; }
+    $sql .= motor_sql_insumo_ids($insumo, $p);
     if ($lote)   { $sql .= " AND o.lote_id = ?";     $p[] = $lote; }
     if ($cultivo) {
         $sql .= " AND COALESCE(NULLIF(cu.nombre, ''), NULLIF(o.cultivo_operacion, ''), 'Sin Especificar')"
@@ -5698,7 +5799,7 @@ function motor_precio_pagado_insumo(PDO $pdo, int $uid, string $ciclo,
 }
 
 /** El catálogo de insumos con stock y precio. */
-function motor_stock_insumos(PDO $pdo, int $uid, ?string $rubro, ?int $insumo): array {
+function motor_stock_insumos(PDO $pdo, int $uid, ?string $rubro, $insumo): array {
     $sql = "SELECT i.id, i.nombre, i.tipo_insumo, i.unidad_medida AS unidad,
                    i.stock_actual, i.stock_minimo, i.precio_estimado_usd AS precio,
                    i.fecha_vencimiento, d.nombre AS deposito
@@ -5707,12 +5808,164 @@ function motor_stock_insumos(PDO $pdo, int $uid, ?string $rubro, ?int $insumo): 
              WHERE i.usuario_id = ? AND i.estado = 'activo'";
     $p = [$uid];
     if ($rubro)  { $sql .= " AND i.tipo_insumo = ?"; $p[] = $rubro; }
-    if ($insumo) { $sql .= " AND i.id = ?";          $p[] = $insumo; }
+    $sql .= motor_sql_insumo_ids($insumo, $p);
     $sql .= " ORDER BY i.nombre";
 
     $st = $pdo->prepare($sql);
     $st->execute($p);
     return $st->fetchAll();
+}
+
+/* ── Insumos parecidos: "¿cuánto gasté de glifosato?" con Glifo y Glifosato ──
+   Antes ganaba el nombre más largo que estuviera dentro de la frase, en silencio:
+   con "Glifo" y "Glifosato" cargados, "glifosato" contestaba sólo uno de los dos
+   y el productor no se enteraba de que había otro. Y en el gasto ni eso: la
+   palabra "glifosato" era el rubro agroquímicos y salía el total del rubro.
+   Ahora, si la frase se parece a más de un insumo, se pregunta cuál, con un chip
+   por opción y otro con todos juntos. Cada chip lleva el nombre entre «», que es
+   la marca de elegido: «Glifo» es ése y no se vuelve a preguntar. */
+
+/** Palabras que nombran una clase y no un producto: "semillas" pide el rubro. */
+const MOTOR_INSUMO_GENERICAS = ['semilla','semillas','fertilizante','fertilizantes','agroquimico','agroquimicos',
+    'herbicida','herbicidas','insecticida','insecticidas','fungicida','fungicidas','inoculante','inoculantes',
+    'curasemilla','curasemillas','insumo','insumos','producto','productos'];
+
+/** Palabras de la pregunta que no son nombre de insumo, aunque empiecen igual. */
+const MOTOR_INSUMO_NEUTRAS = ['cuanto','cuanta','cuantos','cuantas','gaste','gasto','gastos','gastamos','use','usaste',
+    'usamos','aplique','aplicaste','consumi','consumo','tire','kilos','litros','lote','lotes','campania','campana',
+    'esta','este','todo','todos','total','soja','maiz','trigo','girasol','sorgo','cebada','avena','colza','mani',
+    'arveja','alfalfa','poroto','centeno','stock','precio','pague','compre','hectarea','hectareas'];
+
+/**
+ * Los insumos del catálogo que la frase nombra o a los que se parece.
+ *
+ * - Con nombres entre «» son ésos y nada más ('elegido' = true).
+ * - Si no, uno se parece cuando una palabra de la frase (4 letras o más) es el
+ *   principio de una palabra de su nombre, o al revés: "glifosato" ↔ "Glifo".
+ *
+ * @param string[] $ignorar palabras normalizadas que no cuentan (lote, cultivo)
+ * @return array{elegido: bool, insumos: array}
+ */
+function motor_insumos_parecidos(array $catalogo, string $texto, array $ignorar = []): array {
+    $t = motor_normalizar($texto);
+
+    if (preg_match_all('/«([^»]+)»/u', $t, $mm)) {
+        $pedidos = array_map('motor_normalizar', $mm[1]);
+        $out = array_values(array_filter($catalogo,
+            fn($i) => in_array(motor_normalizar($i['nombre']), $pedidos, true)));
+        if ($out) return ['elegido' => true, 'insumos' => $out];
+    }
+
+    $fuera = array_merge(MOTOR_INSUMO_GENERICAS, MOTOR_INSUMO_NEUTRAS, $ignorar);
+    $palabras = array_filter(preg_split('/\s+/u', str_replace(['«', '»'], ' ', $t)),
+        fn($w) => mb_strlen($w) >= 4 && !preg_match('/\d/u', $w) && !in_array($w, $fuera, true));
+    if (!$palabras) return ['elegido' => false, 'insumos' => []];
+
+    $out = [];
+    foreach ($catalogo as $i) {
+        foreach (preg_split('/\s+/u', motor_normalizar($i['nombre'])) as $nw) {
+            if (mb_strlen($nw) < 4 || in_array($nw, MOTOR_INSUMO_GENERICAS, true)) continue;
+            foreach ($palabras as $w) {
+                if (str_starts_with($nw, $w) || str_starts_with($w, $nw)) { $out[] = $i; continue 3; }
+            }
+        }
+    }
+    return ['elegido' => false, 'insumos' => $out];
+}
+
+/**
+ * Los chips para elegir: la MISMA pregunta con el nombre puesto entre «», así
+ * se conservan la campaña, el lote y lo demás que dijo. Más uno con todos.
+ */
+function motor_chips_elegir_insumo(string $pregunta, array $insumos, string $texto): array {
+    $t = motor_normalizar($texto);
+    // La palabra de la frase que disparó el parecido, para reemplazarla.
+    $clave = null;
+    foreach (preg_split('/\s+/u', $t) as $w) {
+        if (mb_strlen($w) < 4) continue;
+        foreach ($insumos as $i) {
+            foreach (preg_split('/\s+/u', motor_normalizar($i['nombre'])) as $nw) {
+                if (mb_strlen($nw) >= 4 && (str_starts_with($nw, $w) || str_starts_with($w, $nw))) { $clave = $w; break 3; }
+            }
+        }
+    }
+    $poner = function (string $nombres) use ($pregunta, $clave): string {
+        if ($clave !== null) {
+            $tokens = preg_split('/(\s+)/u', $pregunta, -1, PREG_SPLIT_DELIM_CAPTURE);
+            foreach ($tokens as $k => $tok) {
+                $limpio = trim($tok, "¿?¡!.,;:");
+                if ($limpio !== '' && motor_normalizar($limpio) === $clave) {
+                    $tokens[$k] = str_replace($limpio, $nombres, $tok);
+                    return implode('', $tokens);
+                }
+            }
+        }
+        return rtrim($pregunta, " ?") . ' de ' . $nombres . '?';
+    };
+    $chips = [];
+    foreach (array_slice($insumos, 0, 6) as $i) $chips[] = $poner('«' . $i['nombre'] . '»');
+    $chips[] = $poner(implode(' y ', array_map(fn($i) => '«' . $i['nombre'] . '»', array_slice($insumos, 0, 6))));
+    return $chips;
+}
+
+/** La respuesta "¿cuál de éstos?". Nunca un número: el número viene después. */
+function motor_respuesta_elegir_insumo(string $pregunta, string $texto, array $insumos, array $filtros): array {
+    $nombres = array_map(fn($i) => $i['nombre'], $insumos);
+    $chips = motor_chips_elegir_insumo($pregunta, $insumos, $texto);
+    return [
+        'ok' => true, 'tipo' => 'elegir_insumo',
+        'respuesta' => 'Tenés ' . count($insumos) . ' insumos parecidos: ' . implode(', ', $nombres)
+                     . '. ¿De cuál querés saber?',
+        'detalle' => 'Elegí uno, o el último botón para verlos todos juntos.',
+        'valor' => null,
+        'filtros' => $filtros,
+        'link' => 'insumos.php',
+        'sugerencias' => $chips,
+    ];
+}
+
+/** Arma el "insumo" que usan las consultas: uno, o varios con los ids en lista. */
+function motor_insumo_de_lista(array $insumos): ?array {
+    if (!$insumos) return null;
+    if (count($insumos) === 1) return $insumos[0];
+    $nombres = array_map(fn($i) => $i['nombre'], $insumos);
+    $ultimo = array_pop($nombres);
+    return [
+        'id'     => array_map(fn($i) => (int)$i['id'], $insumos),
+        'nombre' => implode(', ', $nombres) . ' y ' . $ultimo,
+        'nombres'=> array_merge($nombres, [$ultimo]),
+        'unidad_medida' => $insumos[0]['unidad_medida'] ?? '',
+    ];
+}
+
+/**
+ * Qué insumo pide la pregunta: ['insumo' => el elegido (o varios juntos) | null,
+ * 'elegir' => la lista para preguntar cuál | []]. Sin parecidos, los dos vacíos
+ * y cada rama sigue como antes.
+ */
+function motor_resolver_insumo(PDO $pdo, int $uid, string $texto, array $lotes, ?string $cultivo): array {
+    $ignorar = [];
+    foreach ($lotes as $l) {
+        foreach (preg_split('/\s+/u', motor_normalizar((string)($l['nombre'] ?? ''))) as $w) $ignorar[] = $w;
+    }
+    if ($cultivo) foreach (preg_split('/\s+/u', motor_normalizar($cultivo)) as $w) $ignorar[] = $w;
+    // Las etapas y componentes tampoco: "cosecha" no es un insumo "Cosechadora".
+    foreach ([motor_grupos(), motor_componentes()] as $dim) {
+        foreach ($dim as $d) foreach ($d['sinonimos'] ?? [] as $s) $ignorar[] = motor_normalizar($s);
+    }
+
+    $r = motor_insumos_parecidos(motor_insumos_catalogo($pdo, $uid), $texto, $ignorar);
+    if (!$r['insumos'])                           return ['insumo' => null, 'elegir' => []];
+    if ($r['elegido'] || count($r['insumos']) === 1) return ['insumo' => motor_insumo_de_lista($r['insumos']), 'elegir' => []];
+    return ['insumo' => null, 'elegir' => $r['insumos']];
+}
+
+/** "AND i.id = ?" o "AND i.id IN (?,?)", según venga un id o varios. */
+function motor_sql_insumo_ids($ids, array &$p, string $col = 'i.id'): string {
+    $ids = array_values(array_filter(array_map('intval', (array)$ids)));
+    if (!$ids) return '';
+    foreach ($ids as $id) $p[] = $id;
+    return " AND $col IN (" . implode(',', array_fill(0, count($ids), '?')) . ")";
 }
 
 /** El insumo del catálogo que la pregunta nombra, si hay alguno. */
@@ -5826,7 +6079,8 @@ function motor_detectar_dosis(string $original, array $catalogo): ?array {
            queda nada que consuma ese signo antes del final y el patrón deja de
            coincidir del todo — probado, se rompía el reconocimiento entero. */
         $re = '/(\d+(?:[.,]\d+)?)\s*(?:' . $alt . ')\s+de\s+([^,.;]+?)'
-            . '(?:\s+(?:en|para|el|la|los|las|por|a)\s|\s*$)/iu';
+            // La coma también corta: "2 lt de glifosato, que no descuente stock".
+            . '(?:\s+(?:en|para|el|la|los|las|por|a)\s|\s*[,;]|\s*$)/iu';
         if (!preg_match($re, $original, $m)) continue;
 
         $dosis  = (float)str_replace(',', '.', $m[1]);
@@ -5866,8 +6120,28 @@ function motor_precio_catalogo(PDO $pdo, int $uid, ?array $insumo): ?float {
     return $p > 0 ? $p : null;
 }
 
-/** El chip para cuando el insumo no está cargado. Es la opción manual del formulario. */
-const MOTOR_INSUMO_LIBRE = 'No está en la lista';
+/** El chip para escribirlo a mano. Es la opción "Sin Descontar Stock" del formulario:
+ *  sirve para uno que no está cargado Y para uno cargado que no se quiere descontar. */
+const MOTOR_INSUMO_LIBRE = 'Otro / sin descontar stock';
+
+/** Las frases que piden no tocar el stock ("sin descontar stock", "que no descuente"). */
+const MOTOR_RE_SIN_STOCK = '/(^|\s)(?:(?:que\s+)?(?:sin|no)\s+(?:descontar(?:lo|la)?|descuente|descuentes|desconte|tocar|mover)(?:\s+(?:el|del|de))?(?:\s+stock)?|sin\s+stock)(?=\s|$)/u';
+
+/**
+ * ¿La frase pide no descontar stock? Va sobre el texto normalizado.
+ * Con eso un insumo del catálogo se anota como escrito a mano: no se vincula, no
+ * descuenta nada y el precio lo pone el productor, no el catálogo.
+ */
+function motor_dice_sin_stock(string $texto): bool {
+    return (bool)preg_match(MOTOR_RE_SIN_STOCK, motor_normalizar($texto));
+}
+
+/** El nombre sin la frase de "sin descontar stock" pegada ("glifosato sin descontar stock"). */
+function motor_sin_frase_stock(string $nombre): string {
+    $n = preg_replace('/\s*,?\s*(?:y\s+)?(?:que\s+)?(?:sin|no)\s+(?:descontar(?:lo|la)?|descuente|descuentes|desconte|tocar|mover)(?:\s+(?:el|del|de))?(?:\s+stock)?\s*$/iu', '', $nombre);
+    $n = preg_replace('/\s*,?\s*sin\s+stock\s*$/iu', '', $n);
+    return trim($n, " \t\n\r\0\x0B?!¿¡.,;:");
+}
 
 /** Cuántos insumos se ofrecen como chips antes de que la lista tape la pregunta. */
 const MOTOR_CHIPS_INSUMO = 8;
@@ -6078,7 +6352,9 @@ function motor_alta_siguiente(array $slots, array $lotes, string $aviso = '', ar
                 }
             } else {
                 $ops = [];
-                $paso['ayuda'] = 'Escribime el nombre. Al no estar en tu catálogo, este gasto no descuenta stock.';
+                $paso['ayuda'] = !empty($slots['insumo_libre']) && $catalogo
+                    ? 'Escribime el nombre, aunque esté en tu catálogo: no descuenta stock y el precio lo ponés vos.'
+                    : 'Escribime el nombre. Al no estar en tu catálogo, este gasto no descuenta stock.';
             }
         }
 

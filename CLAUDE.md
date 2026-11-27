@@ -32,6 +32,14 @@ consulta filtra por `usuario_id` de la sesión.
 | `includes/asesor.php` | Cuentas de asesor: cambio de cuenta, vínculos y firma. Ver "Asesores". |
 | `asesores.html` | Página pública para agrónomos/asesores. Abre con la escena de AgroPlanner del portfolio (`C:\Proyectos\portfolio`; imágenes en `assets/img/asesores/`, Anton en `assets/fonts/`); abajo, capturas reales de la demo de producción (`cap-*`, `cel-*`: sacarlas con viewport alto, porque en `full_page` el menú lateral se abre y tapa) y demos con datos inventados. No nombra asesores reales (pedido del usuario): dice que "varios profesionales" ya la usan. Sólo promete lo que la app ya hace. |
 
+## Panel de agricultura (`index.php`)
+
+- Tarjetas: ingresos brutos, costo total y margen neto, y abajo los tres por
+  ha; el rinde de indiferencia flota aparte (promedio = `punto_equilibrio_kg_ha`,
+  el mismo del chat). Gráfico: margen/ha por lote. **El PDF y el Excel del panel
+  (`api/reporte_pdf.php`, `api/reporte_excel.php`, tipo `dashboard`) muestran lo
+  mismo**: si cambia el panel, cambian los tres.
+
 ## El chat (`includes/motor.php`)
 
 - **Nunca inventa un número.** Mapea la pregunta a una métrica de un catálogo
@@ -51,6 +59,16 @@ consulta filtra por `usuario_id` de la sesión.
   ignoraba y se guardaba $850 pesos. Si la frase no la dice, el paso a paso la
   pregunta (paso `moneda`, antes del primer monto). Durante la carga,
   `api/consulta.php` no devuelve esa moneda como moneda de lectura del chat.
+- **Insumo "sin descontar stock"**: el chip `MOTOR_INSUMO_LIBRE` o la frase
+  ("sin descontar stock", `motor_dice_sin_stock()`) dejan el insumo a mano
+  (`insumo_id = 0`) **aunque esté en el catálogo**, y el precio se pregunta.
+  Antes se vinculaba igual por nombre y traía el precio del catálogo.
+- **Insumos parecidos** ("glifosato" con Glifo y Glifosato cargados):
+  `motor_resolver_insumo()` pregunta cuál antes de dar un número (gasto,
+  consumo, precio y stock). Los chips repiten la pregunta con el nombre entre
+  «», que es la marca de elegido; uno más va con todos juntos. Un insumo gana
+  sobre el rubro en el gasto. El gasto por insumo suma también los renglones
+  a mano con el mismo nombre; el consumo, sólo los del catálogo.
 - El recorte por etapa/rubro/proveedor sólo corre si la pregunta es de gasto:
   "¿cuánto rindió la cosecha?" pide el rinde, no el gasto en cosecha.
 - El chat manda las cargas con `URLSearchParams`: una lista de objetos (los

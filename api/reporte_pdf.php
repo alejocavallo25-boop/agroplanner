@@ -237,50 +237,45 @@ function svg_dona(array $datos, int $tam = 190): string {
     return $out . '</svg>';
 }
 
-/** Barras agrupadas por lote: ingreso, costo y margen. */
-function svg_barras(array $filas, int $ancho = 520, int $alto = 210): string {
+/**
+ * Margen por ha de cada lote, en barras horizontales de mejor a peor: el mismo
+ * gráfico del panel (index.php). Verde gana, rojo pierde, línea del cero y una
+ * punteada con el promedio del campo. $filas: [['lote','ha','margen'], …].
+ */
+function svg_margen_ha(array $filas, ?float $promedio, string $sim, int $ancho = 520): string {
     if (!$filas) return '';
-    $series = ['ingreso', 'costo', 'margen'];
-    $tope = 0.0; $piso = 0.0;
-    foreach ($filas as $f) {
-        foreach ($series as $s) {
-            $tope = max($tope, (float)$f[$s]);
-            $piso = min($piso, (float)$f[$s]);   // el margen puede ser negativo
-        }
-    }
-    if ($tope <= 0 && $piso >= 0) return '';
-
-    $mIzq = 8; $mAbajo = 26; $mArriba = 8;
-    $areaW = $ancho - $mIzq * 2;
-    $areaH = $alto - $mAbajo - $mArriba;
+    $alto = count($filas) * 26 + 46;
+    $mIzq = 120; $mDer = 70; $mArriba = 22; $mAbajo = 18;
+    $vals = array_map(fn($f) => (float)$f['margen'], $filas);
+    if ($promedio !== null) $vals[] = $promedio;
+    $piso = min(0, min($vals)); $tope = max(0, max($vals));
     $rango = ($tope - $piso) ?: 1;
-    $y0 = $mArriba + $areaH * ($tope / $rango);   // dónde cae el cero
+    $areaW = $ancho - $mIzq - $mDer;
+    $px = fn(float $v) => $mIzq + ($v - $piso) / $rango * $areaW;
+    $plata = fn(float $v) => ($v < 0 ? '-' : '') . $sim . number_format(abs($v), 0, ',', '.');
 
     $out = '<svg width="' . $ancho . '" height="' . $alto . '" viewBox="0 0 ' . $ancho . ' ' . $alto . '">';
-    // Línea del cero: sin ella una barra negativa no se distingue de una chica.
-    $out .= '<line x1="' . $mIzq . '" y1="' . round($y0, 1) . '" x2="' . ($ancho - $mIzq) . '"'
-          . ' y2="' . round($y0, 1) . '" stroke="' . AP_GRID . '" stroke-width="1" />';
-
-    $grupos = count($filas);
-    $anchoGrupo = $areaW / $grupos;
-    $anchoBarra = min(18, ($anchoGrupo - 14) / 3);
-    $g = 0;
-    foreach ($filas as $nombre => $f) {
-        $x0 = $mIzq + $anchoGrupo * $g + ($anchoGrupo - $anchoBarra * 3 - 6) / 2;
-        foreach ($series as $k => $s) {
-            $v = (float)$f[$s];
-            $h = abs($v) / $rango * $areaH;
-            $y = $v >= 0 ? $y0 - $h : $y0;
-            $x = $x0 + ($anchoBarra + 3) * $k;
-            $out .= '<rect x="' . round($x, 1) . '" y="' . round($y, 1) . '"'
-                  . ' width="' . round($anchoBarra, 1) . '" height="' . round(max($h, 1), 1) . '"'
-                  . ' rx="2" fill="' . AP_SERIES[$k] . '" />';
-        }
-        $et = mb_strlen($nombre) > 11 ? mb_substr($nombre, 0, 10) . '…' : $nombre;
-        $out .= '<text x="' . round($mIzq + $anchoGrupo * ($g + 0.5), 1) . '" y="' . ($alto - 8) . '"'
-              . ' text-anchor="middle" font-size="10" fill="' . AP_MUTED . '">'
-              . htmlspecialchars($et) . '</text>';
-        $g++;
+    $x0 = round($px(0), 1);
+    $out .= '<line x1="' . $x0 . '" y1="' . ($mArriba - 4) . '" x2="' . $x0 . '" y2="' . ($alto - $mAbajo) . '" stroke="' . AP_MUTED . '" stroke-width="1" />';
+    foreach (array_values($filas) as $k => $f) {
+        $v = (float)$f['margen'];
+        $y = $mArriba + $k * 26;
+        $xa = $px(min(0, $v)); $xb = $px(max(0, $v));
+        $color = $v >= 0 ? '#2f7d4f' : '#b4372b';
+        $et = mb_strlen($f['lote']) > 18 ? mb_substr($f['lote'], 0, 17) . '…' : $f['lote'];
+        $out .= '<text x="' . ($mIzq - 6) . '" y="' . ($y + 13) . '" text-anchor="end" font-size="10" fill="#1b211c">'
+              . htmlspecialchars($et) . ' <tspan fill="' . AP_MUTED . '">(' . number_format((float)$f['ha'], 0, ',', '.') . ' ha)</tspan></text>';
+        $out .= '<rect x="' . round($xa, 1) . '" y="' . $y . '" width="' . round(max($xb - $xa, 1), 1) . '" height="17" rx="2" fill="' . $color . '" />';
+        // El valor, siempre a la derecha (de la barra, o del cero si pierde): a la
+        // izquierda se encimaba con el nombre del lote.
+        $out .= '<text x="' . round($xb + 4, 1) . '" y="' . ($y + 13) . '" text-anchor="start"'
+              . ' font-size="10" font-weight="700" fill="' . $color . '">' . $plata($v) . '</text>';
+    }
+    if ($promedio !== null) {
+        $xp = round($px($promedio), 1);
+        $out .= '<line x1="' . $xp . '" y1="' . ($mArriba - 4) . '" x2="' . $xp . '" y2="' . ($alto - $mAbajo) . '" stroke="#1b211c" stroke-width="1.2" stroke-dasharray="4 3" />';
+        $out .= '<text x="' . $xp . '" y="' . ($mArriba - 8) . '" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1b211c">Promedio '
+              . $plata($promedio) . '/ha</text>';
     }
     return $out . '</svg>';
 }
@@ -877,19 +872,25 @@ $firma = firma_informe($pdo);
             </table>
 
         <?php elseif ($tipo === 'dashboard'): ?>
-            <?php $margen_pos = ($dash_stats['margen_neto'] ?? 0) >= 0; ?>
+            <?php /* Igual que el panel (index.php): arriba los totales, abajo los
+                     mismos por ha, y el rinde de indiferencia promedio aparte. Si el
+                     panel cambia, esto tiene que cambiar con él. */
+            $margen_pos  = ($dash_stats['margen_neto'] ?? 0) >= 0;
+            $costo_total = (float)$dash_stats['costos_directos'] + (float)$dash_stats['costos_alquiler'];
+            $ha          = (float)$dash_stats['hectareas'];
+            $por_ha      = fn($v): string => $ha > 0 ? $plata($v / $ha, 0) . ' <span style="font-size:11px;">/ha</span>' : '—';
+            $ha_txt      = number_format($ha, 1, ',', '.');
+            $pe_prom     = (float)$dash_stats['punto_equilibrio_kg_ha'];
+            $pe_min      = $dash_pe ? min($dash_pe) : 0;
+            $pe_max      = $dash_pe ? max($dash_pe) : 0; ?>
             <div class="summary-row">
                 <div class="summary-box">
-                    <div class="label">Ingresos</div>
-                    <div class="value success"><?= $plata($dash_stats['ingresos'], 2) ?></div>
+                    <div class="label">Ingresos Brutos</div>
+                    <div class="value"><?= $plata($dash_stats['ingresos'], 2) ?></div>
                 </div>
                 <div class="summary-box">
-                    <div class="label">Costos Directos</div>
-                    <div class="value danger"><?= $plata($dash_stats['costos_directos'], 2) ?></div>
-                </div>
-                <div class="summary-box">
-                    <div class="label">Alquileres</div>
-                    <div class="value danger"><?= $plata($dash_stats['costos_alquiler'], 2) ?></div>
+                    <div class="label">Costo Total</div>
+                    <div class="value"><?= $plata($costo_total, 2) ?></div>
                 </div>
                 <div class="summary-box">
                     <div class="label">Margen Neto</div>
@@ -898,34 +899,30 @@ $firma = firma_informe($pdo);
             </div>
             <div class="summary-row">
                 <div class="summary-box">
-                    <div class="label">Hectáreas</div>
-                    <div class="value"><?= number_format($dash_stats['hectareas'], 1, ',', '.') ?> ha</div>
+                    <div class="label">Ingresos Brutos / ha</div>
+                    <div class="value"><?= $por_ha($dash_stats['ingresos']) ?></div>
                 </div>
                 <div class="summary-box">
-                    <div class="label">Rinde Promedio</div>
-                    <div class="value"><?= number_format($dash_stats['rendimiento_ha'], 0, ',', '.') ?> <span style="font-size:11px;">kg/ha</span></div>
+                    <div class="label">Costo Total / ha</div>
+                    <div class="value"><?= $por_ha($costo_total) ?></div>
                 </div>
                 <div class="summary-box">
-                    <div class="label">Costo / Ha</div>
-                    <div class="value danger"><?= $plata($dash_stats['costo_por_ha'], 0) ?></div>
+                    <div class="label">Margen Neto / ha</div>
+                    <div class="value <?= $margen_pos ? 'success' : 'danger' ?>"><?= $por_ha($dash_stats['margen_neto']) ?></div>
                 </div>
-                <div class="summary-box">
-                    <div class="label">Rinde Indiferencia</div>
-                    <?php /* El del panel: el de cada lote, no el promedio global. Un
-                             lote propio y uno alquilado no empatan en el mismo rinde,
-                             y el promedio no describe a ninguno de los dos. */
-                    $pe_min = $dash_pe ? min($dash_pe) : 0;
-                    $pe_max = $dash_pe ? max($dash_pe) : 0; ?>
-                    <div class="value" style="color:#d97706;">
-                        <?php if (!$dash_pe): ?>—
-                        <?php elseif (round($pe_min) === round($pe_max)): ?>
-                            <?= number_format($pe_max, 0, ',', '.') ?>
-                        <?php else: ?>
-                            <?= number_format($pe_min, 0, ',', '.') ?>–<?= number_format($pe_max, 0, ',', '.') ?>
-                        <?php endif; ?>
-                        <span style="font-size:11px;">kg/ha</span>
-                    </div>
-                </div>
+            </div>
+            <div style="margin:-10px 0 24px; font-size:11px; color:#64748b;">
+                Sobre <?= $ha_txt ?> ha.
+                <span style="display:inline-block; margin-left:8px; padding:4px 10px; border-radius:999px; background:#2f7d4f; color:#fff; font-weight:700;">
+                    Rinde de indiferencia:
+                    <?= $pe_prom > 0 ? number_format($pe_prom, 0, ',', '.') . ' kg/ha' : '— (requiere ventas)' ?>
+                </span>
+                <?php if ($dash_pe && round($pe_min) !== round($pe_max)): ?>
+                    <span style="margin-left:6px;">
+                        Según el lote, de <?= number_format($pe_min, 0, ',', '.') ?> (<?= htmlspecialchars(array_search($pe_min, $dash_pe)) ?>)
+                        a <?= number_format($pe_max, 0, ',', '.') ?> kg/ha (<?= htmlspecialchars(array_search($pe_max, $dash_pe)) ?>).
+                    </span>
+                <?php endif; ?>
             </div>
 
             <?php /* Los dos gráficos del panel. Sólo se dibujan si hay algo que
@@ -936,7 +933,28 @@ $firma = firma_informe($pdo);
                 'Insumos'   => $dash_insumos,
                 'Alquiler'  => (float)$dash_stats['costos_alquiler'],
             ]);
-            $barras = svg_barras($dash_barras);
+            /* Margen por ha por lote, igual que el panel: un lote con dos cultivos
+               suma los dos y cuenta sus ha una vez; sin ha, no entra. */
+            $mh = []; $mh_sin = [];
+            foreach ($dash_cultivos as $d) {
+                foreach ($d['lotes'] as $l) {
+                    $k = $l['nombre'];
+                    $mh[$k] ??= ['lote' => $k, 'ing' => 0, 'cos' => 0, 'ha' => 0];
+                    $mh[$k]['ing'] += (float)$l['ingreso'];
+                    $mh[$k]['cos'] += (float)$l['costo_dir'] + (float)$l['alquiler'];
+                    $mh[$k]['ha']   = max($mh[$k]['ha'], (float)$l['sup']);
+                }
+            }
+            $mh_filas = [];
+            foreach ($mh as $f) {
+                if ($f['ha'] <= 0) { $mh_sin[] = $f['lote']; continue; }
+                $mh_filas[] = ['lote' => $f['lote'], 'ha' => $f['ha'], 'margen' => ($f['ing'] - $f['cos']) / $f['ha'],
+                               'mueve' => $f['ing'] != 0 || $f['cos'] != 0];
+            }
+            usort($mh_filas, fn($a, $b) => $b['margen'] <=> $a['margen']);
+            $barras = array_filter(array_column($mh_filas, 'mueve'))
+                ? svg_margen_ha($mh_filas, $ha > 0 ? (float)$dash_stats['margen_neto'] / $ha : null, $sim)
+                : '';
             ?>
             <?php if ($dona || $barras): ?>
             <div class="graficos">
@@ -953,12 +971,11 @@ $firma = firma_informe($pdo);
                 <?php endif; ?>
                 <?php if ($barras): ?>
                 <div class="grafico grafico-ancho">
-                    <div class="grafico-titulo">Por lote</div>
+                    <div class="grafico-titulo">Margen por hectárea, lote por lote</div>
                     <?= $barras ?>
                     <div class="leyenda">
-                        <span><i style="background:#348f4f"></i>Ingresos</span>
-                        <span><i style="background:#3284d0"></i>Costos</span>
-                        <span><i style="background:#b13b92"></i>Margen</span>
+                        Ingresos menos costos (con alquiler), dividido las ha de cada lote.
+                        <?php if ($mh_sin): ?> Sin superficie cargada, no entran: <?= htmlspecialchars(implode(', ', $mh_sin)) ?>.<?php endif; ?>
                     </div>
                 </div>
                 <?php endif; ?>

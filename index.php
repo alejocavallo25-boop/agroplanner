@@ -132,30 +132,42 @@ $chart_dona = json_encode([
     'alquiler' => round($costos_alquiler_global, 2),
 ]);
 
-// Barras: ingresos, costos y margen por lote (todos los lotes de todos los cultivos)
-$chart_lotes_labels = [];
-$chart_lotes_ing    = [];
-$chart_lotes_cos    = [];
-$chart_lotes_mar    = [];
-$lotes_vistos = [];
+/* Barras: MARGEN POR HECTÁREA de cada lote, de mejor a peor.
+   Antes eran totales: un lote de 300 ha con margen flaco se veía más grande que
+   uno de 40 ha que rinde el doble por hectárea, y el margen iba como tercera
+   barra al lado de ingresos y costos, como si fuera otra cosa que se suma. Por
+   hectárea se comparan lotes de cualquier tamaño, y un solo número por lote
+   (verde gana, rojo pierde) es lo que el ojo puede leer sin engañarse.
+   Un lote con dos cultivos en la campaña (trigo/soja 2da) aparece en las dos
+   especies: se suman sus ingresos y costos, y las hectáreas se cuentan una vez.
+   Antes sólo se tomaba el primero y el segundo cultivo desaparecía del gráfico. */
+$por_lote = [];
 foreach ($cultivos_data as $esp => $data) {
     foreach ($data['lotes'] as $lote) {
-        $key = $lote['nombre'];
-        if (!in_array($key, $lotes_vistos)) {
-            $lotes_vistos[]       = $key;
-            $chart_lotes_labels[] = $lote['nombre'];
-            $chart_lotes_ing[]    = round($lote['ingreso'], 2);
-            $costo_tot            = $lote['costo_dir'] + $lote['alquiler'];
-            $chart_lotes_cos[]    = round($costo_tot, 2);
-            $chart_lotes_mar[]    = round($lote['ingreso'] - $costo_tot, 2);
-        }
+        $k = $lote['nombre'];
+        $por_lote[$k] ??= ['ingreso' => 0, 'costo' => 0, 'sup' => 0];
+        $por_lote[$k]['ingreso'] += (float)$lote['ingreso'];
+        $por_lote[$k]['costo']   += (float)$lote['costo_dir'] + (float)$lote['alquiler'];
+        $por_lote[$k]['sup']      = max($por_lote[$k]['sup'], (float)$lote['sup']);
     }
 }
+$barras = []; $sin_sup = [];
+foreach ($por_lote as $nombre => $l) {
+    if ($l['sup'] <= 0) { $sin_sup[] = $nombre; continue; }
+    $barras[] = [
+        'lote'    => $nombre,
+        'ha'      => round($l['sup'], 1),
+        'ingreso' => round($l['ingreso'] / $l['sup'], 2),
+        'costo'   => round($l['costo'] / $l['sup'], 2),
+        'margen'  => round(($l['ingreso'] - $l['costo']) / $l['sup'], 2),
+    ];
+}
+usort($barras, fn($a, $b) => $b['margen'] <=> $a['margen']);
 $chart_bars = json_encode([
-    'labels'   => $chart_lotes_labels,
-    'ingresos' => $chart_lotes_ing,
-    'costos'   => $chart_lotes_cos,
-    'margen'   => $chart_lotes_mar,
+    'lotes'    => $barras,
+    'sin_sup'  => $sin_sup,
+    // El margen/ha del campo entero, el mismo de la tarjeta: la línea de referencia.
+    'promedio' => $hectareas_ciclo > 0 ? round($margen_neto_global / $hectareas_ciclo, 2) : null,
 ]);
 
 require_once 'includes/header.php';
@@ -735,11 +747,15 @@ require_once 'includes/header.php';
         <div class="glass-panel" style="padding:20px; flex: 2 1 450px; min-width: 0;">
             <h3 style="font-size:0.95rem; font-weight:600; margin-bottom:14px; color:var(--text-muted);">
                 <i class="fas fa-chart-bar" style="color:var(--accent); margin-right:6px;"></i>
-                Ingresos vs Costos por Lote
+                Margen por hectárea, lote por lote
             </h3>
+            <div style="font-size:0.78rem; color:var(--text-muted); margin:-8px 0 10px;">
+                Ingresos menos costos (con alquiler), dividido las ha de cada lote. La línea es el promedio del campo.
+            </div>
             <div class="chart-container-bar" style="position:relative; height:200px;">
                 <canvas id="chartBarras"></canvas>
             </div>
+            <div id="barrasNota" style="font-size:0.75rem; color:var(--text-muted); margin-top:8px;"></div>
         </div>
     </div>
 
@@ -747,7 +763,6 @@ require_once 'includes/header.php';
     @media (max-width: 768px) {
         #chartsRow { gap: 16px !important; }
         #chartsRow > div { flex: 1 1 100% !important; }
-        .chart-container-bar { height: 320px !important; }
         .chart-container-dona { max-width: 180px !important; }
         .dona-center-val { font-size: 0.95rem !important; }
         .ticker-bar > div:first-child { flex-direction: column; align-items: flex-start !important; gap: 12px !important; }
@@ -1211,47 +1226,84 @@ require_once 'includes/header.php';
         // ── Gráfico Barras ──
         /* Todo en cero es lo mismo que nada: sin esto Chart.js arma un eje de
            $0 a $1 con diez marcas, que parecen datos y no lo son. */
-        const hayBarras = (bars.labels || []).length > 0 &&
-            [].concat(bars.ingresos, bars.costos, bars.margen).some(v => Number(v) !== 0);
+        /* Margen por ha, una barra por lote, horizontal y ordenada de mejor a peor.
+           Horizontal porque los nombres de lote se leen enteros y la lista crece
+           para abajo sin apretarse. Verde gana, rojo pierde, y el cero es la línea
+           de base: una barra roja que sale para la izquierda no se confunde con
+           una chica. */
+        const lotesB = bars.lotes || [];
+        const nota = document.getElementById('barrasNota');
+        if (nota) nota.textContent = (bars.sin_sup || []).length
+            ? 'Sin superficie cargada, no entran: ' + bars.sin_sup.join(', ') + '.' : '';
+        const hayBarras = lotesB.some(l => Number(l.ingreso) !== 0 || Number(l.costo) !== 0);
         if (!apGraficoVacio('chartBarras',
                 hayBarras ? null : 'Sin ingresos ni costos cargados para comparar lotes.')) {
-        const ctxBar = document.getElementById('chartBarras').getContext('2d');
-        apCharts.push(new Chart(ctxBar, {
+        const cvBar = document.getElementById('chartBarras');
+        // Alto según cuántos lotes hay: 34 px por barra, para que no se aplasten.
+        cvBar.parentElement.style.height = Math.max(200, lotesB.length * 34 + 50) + 'px';
+        const css = getComputedStyle(document.documentElement);
+        const VERDE = (css.getPropertyValue('--accent') || '').trim() || AP_SERIES[0];
+        const ROJO  = (css.getPropertyValue('--danger') || '').trim() || '#c53829';
+        const plata = v => (Number(v) < 0 ? '-' : '') + AP_SIMBOLO
+            + Math.abs(Number(v)).toLocaleString('es-AR', {maximumFractionDigits: 0});
+
+        // La línea del promedio del campo, dibujada a mano (sin plugin de anotaciones).
+        const lineaPromedio = {
+            id: 'apPromedio',
+            afterDatasetsDraw(chart) {
+                if (bars.promedio === null || bars.promedio === undefined) return;
+                const x = chart.scales.x.getPixelForValue(bars.promedio);
+                const { top, bottom } = chart.chartArea;
+                const c = chart.ctx;
+                c.save();
+                c.strokeStyle = AP_TINTA; c.lineWidth = 1.5; c.setLineDash([5, 4]);
+                c.beginPath(); c.moveTo(x, top); c.lineTo(x, bottom); c.stroke();
+                c.setLineDash([]); c.fillStyle = AP_TINTA; c.font = '600 11px system-ui, sans-serif';
+                c.textAlign = 'center';
+                c.fillText('Promedio ' + plata(bars.promedio) + '/ha', x, top - 6);
+                c.restore();
+            }
+        };
+
+        apCharts.push(new Chart(cvBar.getContext('2d'), {
             type: 'bar',
             data: {
-                labels: bars.labels,
-                datasets: [
-                    { label: 'Ingresos',  data: bars.ingresos, backgroundColor: AP_SERIES[0], borderRadius: 4 },
-                    { label: 'Costos',    data: bars.costos,   backgroundColor: AP_SERIES[1], borderRadius: 4 },
-                    { label: 'Margen',    data: bars.margen,   backgroundColor: AP_SERIES[2], borderRadius: 4 },
-                ]
+                labels: lotesB.map(l => l.lote),
+                datasets: [{
+                    label: 'Margen / ha',
+                    data: lotesB.map(l => l.margen),
+                    backgroundColor: lotesB.map(l => l.margen >= 0 ? VERDE : ROJO),
+                    borderRadius: 4,
+                    barThickness: 20,
+                }]
             },
+            plugins: [lineaPromedio],
             options: {
+                indexAxis: 'y',
                 responsive: true,
                 maintainAspectRatio: false,
+                layout: { padding: { top: 18 } },
                 plugins: {
-                    legend: { labels: { color: AP_MUTED, font: { size: 12 }, boxWidth: 12, boxHeight: 12, usePointStyle: false } },
-                    tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: $${ctx.raw.toLocaleString('es-AR', {minimumFractionDigits:2})}` }}
+                    legend: { display: false },
+                    tooltip: { callbacks: {
+                        title: items => { const l = lotesB[items[0].dataIndex]; return l.lote + ' (' + l.ha.toLocaleString('es-AR') + ' ha)'; },
+                        label: ctx => {
+                            const l = lotesB[ctx.dataIndex];
+                            return [' Ingresos: ' + plata(l.ingreso) + '/ha',
+                                    ' Costos:   ' + plata(l.costo) + '/ha',
+                                    ' Margen:   ' + plata(l.margen) + '/ha'];
+                        }
+                    }}
                 },
                 scales: {
                     x: {
-                        ticks: {
-                            color: AP_MUTED,
-                            font: { size: 12 },
-                            maxRotation: 45,
-                            minRotation: 0,
-                            autoSkip: true
-                        },
-                        grid: { display: false },
-                        border: { color: AP_GRID }
+                        ticks: { color: AP_MUTED, font: { size: 12 }, callback: v => plata(v) },
+                        grid: { color: ctx => ctx.tick.value === 0 ? AP_MUTED : AP_GRID },
+                        border: { display: false }
                     },
                     y: {
-                        ticks: {
-                            color: AP_MUTED,
-                            font: { size: 12 },
-                            callback: v => AP_SIMBOLO + v.toLocaleString('es-AR')
-                        },
-                        grid: { color: AP_GRID },
+                        ticks: { color: AP_TINTA, font: { size: 12 } },
+                        grid: { display: false },
                         border: { display: false }
                     }
                 }
