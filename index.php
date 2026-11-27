@@ -95,6 +95,24 @@ $dolar_info = $controller->getDolarInfo();
 // Pestañas por Especie
 $cultivos_data = $controller->getCultivosData($ciclo_sel, $lote_sel, $cultivo_sel, $moneda_sel);
 
+/* ── Rinde de indiferencia, lote por lote ─────────────────────────
+   No un número global (costos de toda la campaña / precio promedio): ese no
+   coincide con ningún lote, y un lote propio y uno alquilado empatan con rindes
+   muy distintos. Misma fórmula que la tarjeta de cada lote más abajo. */
+$pe_por_lote = [];
+foreach ($cultivos_data as $esp => $data) {
+    foreach ($data['lotes'] as $lote) {
+        if (isset($pe_por_lote[$lote['nombre']])) continue;
+        $precio_prom = $lote['kgs'] > 0 ? $lote['ingreso'] / $lote['kgs'] : 0;
+        $costo_tot_l = $lote['costo_dir'] + $lote['alquiler'];
+        if ($precio_prom > 0 && $lote['sup'] > 0) {
+            $pe_por_lote[$lote['nombre']] = ($costo_tot_l / $precio_prom) / $lote['sup'];
+        }
+    }
+}
+$pe_min = $pe_por_lote ? min($pe_por_lote) : 0;
+$pe_max = $pe_por_lote ? max($pe_por_lote) : 0;
+
 // ── Datos para gráficos ───────────────────────────────────────────
 // Dona: desglose de costos globales
 $total_labores_g = 0; $total_insumos_g = 0;
@@ -222,9 +240,44 @@ require_once 'includes/header.php';
     /* Stat cards explicit styling */
     /* Tres columnas fijas: cada tarjeta "/ha" queda debajo de su total. */
     .dashboard-grid {
+        position: relative;
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 20px;
+        margin-top: 22px; /* lugar para la etiqueta que flota arriba */
+    }
+
+    /* Rinde de indiferencia: etiqueta que flota sobre la esquina de la grilla.
+       Fuera del flujo de la grilla (absolute), así no rompe el 3 + 3. */
+    .pe-flotante {
+        position: absolute;
+        top: -18px;
+        right: 16px;
+        z-index: 3;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 14px;
+        border-radius: 999px;
+        background: var(--bg-card, #fff);
+        border: 1px solid var(--accent);
+        box-shadow: 0 6px 18px oklch(0.3 0.05 150 / 0.18);
+        font-size: 0.82rem;
+        color: var(--text-muted) !important;
+        text-decoration: none !important;
+        white-space: nowrap;
+        animation: pe-flotar 3.6s ease-in-out infinite;
+    }
+    .pe-flotante i { color: var(--accent); }
+    .pe-flotante strong { color: var(--text-primary); font-size: 0.95rem; }
+    .pe-flotante small { font-weight: 500; color: var(--text-muted); }
+    .pe-flotante:hover { animation-play-state: paused; border-color: var(--accent); box-shadow: 0 8px 22px oklch(0.3 0.05 150 / 0.26); }
+    @keyframes pe-flotar {
+        0%, 100% { transform: translateY(0); }
+        50%      { transform: translateY(-5px); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .pe-flotante { animation: none; }
     }
     /* En pantalla angosta: dos columnas, total a la izquierda y su "/ha" al lado
        (se llena por columna: los tres totales y después los tres por ha). */
@@ -236,6 +289,7 @@ require_once 'includes/header.php';
             gap: 12px;
         }
         a.stat-card { padding: 16px; }
+        .pe-flotante { right: 10px; font-size: 0.76rem; padding: 6px 12px; gap: 6px; }
         .stat-card .value { font-size: 1.35rem; }
     }
 
@@ -567,6 +621,25 @@ require_once 'includes/header.php';
         $sin_ha = '<span class="value" style="color: var(--text-muted); font-size: 1.5rem;">—</span>'
                 . '<span class="trend">Sin hectáreas registradas <i class="fas fa-arrow-right"></i></span>';
         ?>
+        <?php /* El rinde de indiferencia va como etiqueta flotante en la esquina, no
+                 como séptima tarjeta: así la grilla queda pareja (3 + 3). Con varios
+                 lotes va el rango, porque cada lote empata con un rinde distinto. */ ?>
+        <a href="produccion.php" class="pe-flotante"
+           title="<?= $pe_por_lote && round($pe_min) !== round($pe_max)
+                ? 'Según el lote, de ' . htmlspecialchars(array_search($pe_min, $pe_por_lote)) . ' a ' . htmlspecialchars(array_search($pe_max, $pe_por_lote))
+                : 'Rinde para cubrir los gastos' ?>">
+            <i class="fas fa-scale-balanced"></i>
+            <span>Rinde de indiferencia</span>
+            <strong>
+                <?php if (!$pe_por_lote): ?>
+                    — <small>(requiere ventas)</small>
+                <?php elseif (round($pe_min) === round($pe_max)): ?>
+                    <?= number_format($pe_max, 0, ',', '.') ?> <small>kg/ha</small>
+                <?php else: ?>
+                    <?= number_format($pe_min, 0, ',', '.') ?>–<?= number_format($pe_max, 0, ',', '.') ?> <small>kg/ha</small>
+                <?php endif; ?>
+            </strong>
+        </a>
         <a href="produccion.php" class="glass-panel stat-card" title="Ver Producción y Ventas">
             <span class="title">Ingresos Brutos</span>
             <span class="value"><?= ap_plata($ingresos_global) ?></span>
