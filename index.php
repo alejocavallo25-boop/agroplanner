@@ -83,7 +83,6 @@ $costos_alquiler_global = $stats['costos_alquiler'];
 $hectareas_ciclo = $stats['hectareas'];
 $kg_total = $stats['kg'];
 $margen_neto_global = $stats['margen_neto'];
-$rendimiento_ha = $stats['rendimiento_ha'];
 
 // ap_simbolo(), ap_plata() y ap_egreso() viven en includes/moneda.php, que es el
 // mismo que usan las otras pantallas de Agricultura para decir lo mismo.
@@ -95,29 +94,6 @@ $dolar_info = $controller->getDolarInfo();
 
 // Pestañas por Especie
 $cultivos_data = $controller->getCultivosData($ciclo_sel, $lote_sel, $cultivo_sel, $moneda_sel);
-
-/* ── Rinde de indiferencia, lote por lote ─────────────────────────
-   El KPI mostraba un número global: los costos de toda la campaña divididos por
-   el precio promedio de todo lo vendido. Ese número no coincide con NINGÚN lote
-   y esconde lo único que importa. En esta misma campaña un lote propio necesita
-   440 kg/ha para empatar y uno alquilado 1.317: tres veces más. Un promedio de
-   1.122 no le sirve a nadie para decidir sobre un lote en particular.
-
-   Se calcula acá con la misma fórmula que usa la tarjeta de cada lote más
-   abajo, y sobre los mismos datos, así que los números no pueden divergir. */
-$pe_por_lote = [];
-foreach ($cultivos_data as $esp => $data) {
-    foreach ($data['lotes'] as $lote) {
-        if (isset($pe_por_lote[$lote['nombre']])) continue;
-        $precio_prom = $lote['kgs'] > 0 ? $lote['ingreso'] / $lote['kgs'] : 0;
-        $costo_tot_l = $lote['costo_dir'] + $lote['alquiler'];
-        if ($precio_prom > 0 && $lote['sup'] > 0) {
-            $pe_por_lote[$lote['nombre']] = ($costo_tot_l / $precio_prom) / $lote['sup'];
-        }
-    }
-}
-$pe_min = $pe_por_lote ? min($pe_por_lote) : 0;
-$pe_max = $pe_por_lote ? max($pe_por_lote) : 0;
 
 // ── Datos para gráficos ───────────────────────────────────────────
 // Dona: desglose de costos globales
@@ -244,10 +220,23 @@ require_once 'includes/header.php';
     }
     
     /* Stat cards explicit styling */
+    /* Tres columnas fijas: cada tarjeta "/ha" queda debajo de su total. */
     .dashboard-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+        grid-template-columns: repeat(3, 1fr);
         gap: 20px;
+    }
+    /* En pantalla angosta: dos columnas, total a la izquierda y su "/ha" al lado
+       (se llena por columna: los tres totales y después los tres por ha). */
+    @media (max-width: 900px) {
+        .dashboard-grid {
+            grid-template-columns: repeat(2, 1fr);
+            grid-template-rows: repeat(3, auto);
+            grid-auto-flow: column;
+            gap: 12px;
+        }
+        a.stat-card { padding: 16px; }
+        .stat-card .value { font-size: 1.35rem; }
     }
 
     a.stat-card {
@@ -567,63 +556,53 @@ require_once 'includes/header.php';
                  van en tinta. Antes había seis colores compitiendo (verde, naranja,
                  rojo, índigo, ámbar) y ninguno significaba nada distinto de los otros,
                  así que el ojo no tenía dónde caer primero. */ ?>
+        <?php /* Arriba el total del ciclo, abajo el mismo número por ha. Los por ha
+                 salen de las mismas cifras divididas por las ha del ciclo, así que no
+                 pueden contradecir a los de arriba. */
+        $costo_total_global = $costos_directos_global + $costos_alquiler_global;
+        $hay_ha = $hectareas_ciclo > 0;
+        $color_margen = $margen_neto_global >= 0 ? 'color: var(--accent);' : 'color: var(--danger);';
+        $ha_txt = number_format($hectareas_ciclo, 1, ',', '.');
+        $por_ha = '<small style="font-size: 0.9rem; font-weight: 500; color: var(--text-muted);">/ha</small>';
+        $sin_ha = '<span class="value" style="color: var(--text-muted); font-size: 1.5rem;">—</span>'
+                . '<span class="trend">Sin hectáreas registradas <i class="fas fa-arrow-right"></i></span>';
+        ?>
         <a href="produccion.php" class="glass-panel stat-card" title="Ver Producción y Ventas">
-            <span class="title">Margen Neto Ciclo</span>
-            <span class="value" style="<?= $margen_neto_global >= 0 ? 'color: var(--accent);' : 'color: var(--danger);' ?>">
-                <?= ap_plata($margen_neto_global) ?>
-            </span>
-            <span class="trend">Neto tras Alquileres e Insumos <i class="fas fa-arrow-right"></i></span>
-        </a>
-        <a href="produccion.php" class="glass-panel stat-card" title="Ver Producción">
-            <span class="title">Rinde Promedio</span>
-            <span class="value"><?= number_format($rendimiento_ha, 2, ',', '.') ?> <small style="font-size: 0.9rem; font-weight: 500; color: var(--text-muted);">kg/Ha</small></span>
-            <span class="trend">En <?= number_format($hectareas_ciclo, 1, ',', '.') ?> ha trabajadas <i class="fas fa-arrow-right"></i></span>
+            <span class="title">Ingresos Brutos</span>
+            <span class="value"><?= ap_plata($ingresos_global) ?></span>
+            <span class="trend">Ventas del ciclo <i class="fas fa-arrow-right"></i></span>
         </a>
         <a href="operaciones.php" class="glass-panel stat-card" title="Ver Costos y Labores">
-            <span class="title">Costos de Laboreo</span>
-            <span class="value"><?= ap_egreso($costos_directos_global) ?></span>
-            <span class="trend">Insumos + Labores Directas <i class="fas fa-arrow-right"></i></span>
+            <span class="title">Costo Total</span>
+            <span class="value"><?= ap_egreso($costo_total_global) ?></span>
+            <span class="trend">Insumos, labores y alquileres <i class="fas fa-arrow-right"></i></span>
         </a>
-        <a href="alquileres.php" class="glass-panel stat-card" title="Ver Alquileres">
-            <span class="title">Alquileres Pagados</span>
-            <span class="value"><?= ap_egreso($costos_alquiler_global) ?></span>
-            <span class="trend">Pagos reales registrados <i class="fas fa-arrow-right"></i></span>
+        <a href="produccion.php" class="glass-panel stat-card" title="Ver Producción y Ventas">
+            <span class="title">Margen Neto</span>
+            <span class="value" style="<?= $color_margen ?>"><?= ap_plata($margen_neto_global) ?></span>
+            <span class="trend">Ingresos menos costo total <i class="fas fa-arrow-right"></i></span>
         </a>
-        <a href="operaciones.php" class="glass-panel stat-card" title="Ver Operaciones">
-            <span class="title">Costo / ha</span>
-            <?php if ($stats['costo_por_ha'] > 0): ?>
-                <span class="value"><?= ap_plata($stats['costo_por_ha']) ?></span>
-                <span class="trend">Costo global por superficie <i class="fas fa-arrow-right"></i></span>
-            <?php else: ?>
-                <span class="value" style="color: var(--text-muted); font-size: 1.5rem;">—</span>
-                <span class="trend">Sin hectáreas registradas <i class="fas fa-arrow-right"></i></span>
-            <?php endif; ?>
+
+        <a href="produccion.php" class="glass-panel stat-card" title="Ver Producción y Ventas">
+            <span class="title">Ingresos Brutos / ha</span>
+            <?php if ($hay_ha): ?>
+                <span class="value"><?= ap_plata($ingresos_global / $hectareas_ciclo) ?> <?= $por_ha ?></span>
+                <span class="trend">En <?= $ha_txt ?> ha <i class="fas fa-arrow-right"></i></span>
+            <?php else: echo $sin_ha; endif; ?>
         </a>
-        <a href="produccion.php" class="glass-panel stat-card" title="Punto de Equilibrio">
-            <span class="title">Rinde Indiferencia</span>
-            <?php if ($pe_por_lote): ?>
-                <?php /* El número de los lotes, no un promedio que no es de ninguno.
-                         Con un solo valor va ese; con varios va el rango, porque un
-                         lote propio y uno alquilado no empatan en el mismo rinde y
-                         mostrar uno solo escondería justamente esa diferencia. */ ?>
-                <span class="value">
-                    <?php if (round($pe_min) === round($pe_max)): ?>
-                        <?= number_format($pe_max, 0, ',', '.') ?>
-                    <?php else: ?>
-                        <?= number_format($pe_min, 0, ',', '.') ?>–<?= number_format($pe_max, 0, ',', '.') ?>
-                    <?php endif; ?>
-                    <small style="font-size: 0.9rem; font-weight: 500; color: var(--text-muted);">kg/Ha</small>
-                </span>
-                <span class="trend">
-                    <?= count($pe_por_lote) === 1 || round($pe_min) === round($pe_max)
-                        ? 'Para cubrir los gastos del lote'
-                        : 'Según el lote, de ' . array_search($pe_min, $pe_por_lote) . ' a ' . array_search($pe_max, $pe_por_lote) ?>
-                    <i class="fas fa-arrow-right"></i>
-                </span>
-            <?php else: ?>
-                <span class="value" style="color: var(--text-muted); font-size: 1.5rem;">—</span>
-                <span class="trend">Requiere registrar ventas <i class="fas fa-arrow-right"></i></span>
-            <?php endif; ?>
+        <a href="operaciones.php" class="glass-panel stat-card" title="Ver Costos y Labores">
+            <span class="title">Costo Total / ha</span>
+            <?php if ($hay_ha): ?>
+                <span class="value"><?= ap_egreso($stats['costo_por_ha']) ?> <?= $por_ha ?></span>
+                <span class="trend">En <?= $ha_txt ?> ha <i class="fas fa-arrow-right"></i></span>
+            <?php else: echo $sin_ha; endif; ?>
+        </a>
+        <a href="produccion.php" class="glass-panel stat-card" title="Ver Producción y Ventas">
+            <span class="title">Margen Neto / ha</span>
+            <?php if ($hay_ha): ?>
+                <span class="value" style="<?= $color_margen ?>"><?= ap_plata($margen_neto_global / $hectareas_ciclo) ?> <?= $por_ha ?></span>
+                <span class="trend">En <?= $ha_txt ?> ha <i class="fas fa-arrow-right"></i></span>
+            <?php else: echo $sin_ha; endif; ?>
         </a>
     </div> <!-- /.dashboard-grid -->
 
