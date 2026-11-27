@@ -263,25 +263,56 @@ require_once 'includes/header.php';
         gap: 8px;
         padding: 7px 14px;
         border-radius: 999px;
-        background: var(--bg-card, #fff);
+        /* Relleno en el verde de la marca: es lo único lleno de color del
+           panel, así que el ojo cae ahí. */
+        background: var(--accent);
         border: 1px solid var(--accent);
-        box-shadow: 0 6px 18px oklch(0.3 0.05 150 / 0.18);
+        box-shadow: 0 8px 22px oklch(0.45 0.12 150 / 0.35);
         font-size: 0.82rem;
-        color: var(--text-muted) !important;
+        color: #fff !important;
         text-decoration: none !important;
         white-space: nowrap;
-        animation: pe-flotar 3.6s ease-in-out infinite;
+        overflow: hidden;
+        animation: pe-flotar 3s ease-in-out infinite, pe-latido 2.4s ease-out infinite;
     }
-    .pe-flotante i { color: var(--accent); }
-    .pe-flotante strong { color: var(--text-primary); font-size: 0.95rem; }
-    .pe-flotante small { font-weight: 500; color: var(--text-muted); }
-    .pe-flotante:hover { animation-play-state: paused; border-color: var(--accent); box-shadow: 0 8px 22px oklch(0.3 0.05 150 / 0.26); }
+    .pe-flotante i { color: #fff; animation: pe-balanza 3s ease-in-out infinite; transform-origin: 50% 20%; }
+    .pe-flotante strong { color: #fff; font-size: 1rem; }
+    .pe-flotante small { font-weight: 500; color: rgb(255 255 255 / 0.8); }
+    /* Brillo que cruza la pastilla cada tanto. */
+    .pe-flotante::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.45) 50%, transparent 70%);
+        transform: translateX(-120%);
+        animation: pe-brillo 4.5s ease-in-out infinite;
+        pointer-events: none;
+    }
+    .pe-flotante:hover,
+    .pe-flotante:hover i,
+    .pe-flotante:hover::after { animation-play-state: paused; }
+    .pe-flotante:hover { box-shadow: 0 10px 26px oklch(0.45 0.12 150 / 0.45); }
     @keyframes pe-flotar {
         0%, 100% { transform: translateY(0); }
-        50%      { transform: translateY(-5px); }
+        50%      { transform: translateY(-8px); }
+    }
+    /* Anillo que se expande y se apaga, como un aviso. */
+    @keyframes pe-latido {
+        0%   { box-shadow: 0 8px 22px oklch(0.45 0.12 150 / 0.35), 0 0 0 0 oklch(0.60 0.14 150 / 0.55); }
+        70%  { box-shadow: 0 8px 22px oklch(0.45 0.12 150 / 0.35), 0 0 0 12px oklch(0.60 0.14 150 / 0); }
+        100% { box-shadow: 0 8px 22px oklch(0.45 0.12 150 / 0.35), 0 0 0 0 oklch(0.60 0.14 150 / 0); }
+    }
+    /* La balanza se mece, buscando el equilibrio. */
+    @keyframes pe-balanza {
+        0%, 100% { transform: rotate(-10deg); }
+        50%      { transform: rotate(10deg); }
+    }
+    @keyframes pe-brillo {
+        0%, 55% { transform: translateX(-120%); }
+        85%, 100% { transform: translateX(120%); }
     }
     @media (prefers-reduced-motion: reduce) {
-        .pe-flotante { animation: none; }
+        .pe-flotante, .pe-flotante i, .pe-flotante::after { animation: none; }
     }
     /* En pantalla angosta: dos columnas, total a la izquierda y su "/ha" al lado
        (se llena por columna: los tres totales y después los tres por ha). */
