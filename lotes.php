@@ -924,10 +924,28 @@ $lotes_json = json_encode(array_values(array_map(function($l) {
                     <select name="campania" id="campInput" required
                         style="padding:10px; border-radius:6px; border:1px solid var(--border); background:var(--input-bg); color:var(--text-primary);">
                         <option value="">-- Seleccionar --</option>
-                        <option value="23/24">23/24</option>
-                        <option value="24/25">24/25</option>
-                        <option value="25/26">25/26</option>
-                        <option value="26/27">26/27</option>
+                        <?php
+                        /* Las campañas se arman solas, no a mano: antes la lista se
+                           cortaba en 26/27 y había que tocar el código cada año.
+                           Va de 18/19 a tres campañas después de la actual (la
+                           campaña arranca en julio), más cualquiera que ya tenga un
+                           lote de esta cuenta aunque quede fuera de ese rango, para
+                           que al reabrir un lote viejo su campaña esté en la lista. */
+                        $anio_camp = (int)date('Y') - ((int)date('n') < 7 ? 1 : 0);
+                        $camp_opciones = [];
+                        for ($camp_a = 2018; $camp_a <= $anio_camp + 3; $camp_a++) {
+                            $camp_opciones[] = sprintf('%02d/%02d', $camp_a % 100, ($camp_a + 1) % 100);
+                        }
+                        foreach ($lotes as $camp_l) {
+                            if (!empty($camp_l['campania']) && !in_array($camp_l['campania'], $camp_opciones, true)) {
+                                $camp_opciones[] = $camp_l['campania'];
+                            }
+                        }
+                        sort($camp_opciones);
+                        $camp_actual = sprintf('%02d/%02d', $anio_camp % 100, ($anio_camp + 1) % 100);
+                        foreach ($camp_opciones as $camp_c): ?>
+                        <option value="<?= htmlspecialchars($camp_c) ?>"><?= htmlspecialchars($camp_c) ?><?= $camp_c === $camp_actual ? ' (actual)' : '' ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
                 <div style="display:flex; flex-direction:column; gap:5px;">
