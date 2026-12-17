@@ -16,7 +16,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
        cosechadas (por defecto las del lote) y se guarda el total, como siempre.
        El precio se carga por tonelada y se guarda por kg (precio_kg), que es lo
        que usan el panel, los reportes y el chat. */
-    $kg_total = (float)($_POST['kg'] ?? 0);
+    // El total se carga en TONELADAS y se guarda en kg (la columna redondea a 2 decimales).
+    $kg_total = (float)($_POST['kg'] ?? 0) * 1000;
     $precio_kg = round((float)($_POST['precio'] ?? 0), 1) / 1000;
     if (($_POST['kg_modo'] ?? 'total') === 'ha') {
         $ha_cosecha = (float)($_POST['ha_cosecha'] ?? 0);
@@ -24,7 +25,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             set_flash('error', 'No se guardó: para cargar kg por hectárea hacen falta las hectáreas cosechadas.');
             header("Location: produccion.php"); exit;
         }
-        $kg_total = $kg_total * $ha_cosecha;
+        // Por ha el campo viene en kg/ha (no en toneladas).
+        $kg_total = (float)($_POST['kg'] ?? 0) * $ha_cosecha;
     }
 
     // ── Agregar venta parcial ─────────────────────────────────────────────────
@@ -249,7 +251,7 @@ require_once 'includes/header.php';
                 <span style="font-weight:400; color: var(--text-muted); font-size:0.85rem;">(<?= htmlspecialchars($grupo['cultivo']) ?>)</span>
             </h3>
             <div class="campania-subtotal">
-                <span>Total: <strong><?= number_format($grupo['total_kgs'], 2, ',', '.') ?> kg</strong></span>
+                <span>Total: <strong><?= number_format($grupo['total_kgs'] / 1000, 3, ',', '.') ?> t</strong></span>
                 <span>Ingreso: <strong style="color: var(--accent);"><?= ap_plata($grupo['total_ing']) ?></strong></span>
                 <?php
                 // ── LÓGICA CORREGIDA: mostrar "Cerrar Campaña" solo si:
@@ -294,7 +296,7 @@ require_once 'includes/header.php';
                 <thead>
                     <tr>
                         <th>Fecha</th>
-                        <th>Kilogramos</th>
+                        <th>Toneladas</th>
                         <?php /* Decía "(USD)" fijo, pero cada entrega se muestra con
                                  el símbolo de SU moneda en la celda de abajo. */ ?>
                         <th>Precio/t</th>
@@ -307,7 +309,8 @@ require_once 'includes/header.php';
                     <?php foreach ($grupo['ventas'] as $v): ?>
                     <tr>
                         <td data-label="Fecha"><?= date('d/m/Y', strtotime($v['fecha_venta'])) ?></td>
-                        <td data-label="Kilogramos"><strong><?= number_format($v['kg_cosechados'], 2, ',', '.') ?></strong> kg</td>
+                        <?php /* Se guarda en kg; se muestra en toneladas, como se carga. */ ?>
+                        <td data-label="Toneladas"><strong><?= number_format($v['kg_cosechados'] / 1000, 3, ',', '.') ?></strong> t</td>
                         <?php
                         // Cada entrega se convierte con la cotización del mes de SU fecha.
                         $v_moneda  = $v['moneda'] ?? 'ARS';
@@ -397,10 +400,10 @@ require_once 'includes/header.php';
                      el total. El precio va por tonelada (ver más abajo). */ ?>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
                 <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label for="prodKgModo">¿Cómo cargás los kilos?</label>
+                    <label for="prodKgModo">¿Cómo cargás la cantidad?</label>
                     <select name="kg_modo" id="prodKgModo" onchange="aplicarKgModo()"
                         style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-color); color: var(--text-primary);">
-                        <option value="total">Total entregado</option>
+                        <option value="total">Toneladas entregadas</option>
                         <option value="ha">Por hectárea</option>
                     </select>
                 </div>
@@ -413,9 +416,9 @@ require_once 'includes/header.php';
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
                 <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label for="prodKgs" id="prodKgsLbl">Kilogramos entregados</label>
-                    <input type="number" step="0.01" name="kg" id="prodKgs" required
-                        placeholder="Ej: 150.50"
+                    <label for="prodKgs" id="prodKgsLbl">Toneladas entregadas</label>
+                    <input type="number" step="any" name="kg" id="prodKgs" required
+                        placeholder="Ej: 30.5"
                         style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--n-0); color: var(--text-primary);">
                     <small id="prodKgsHint" style="color:var(--text-muted);" hidden></small>
                 </div>
@@ -507,7 +510,8 @@ function openEditModal(v) {
     document.getElementById('prodId').value = v.id;
     document.getElementById('cultPContainer').style.display = 'none'; // Al editar no se cambia campaña
     document.getElementById('loteSelectP').value = v.lote_id;
-    document.getElementById('prodKgs').value = v.kg_cosechados;
+    // Guardado en kg; el formulario es en toneladas.
+    document.getElementById('prodKgs').value = (parseFloat(v.kg_cosechados) || 0) / 1000;
     // Guardado por kg; el formulario es por tonelada.
     document.getElementById('prodPrecio').value = Math.round(parseFloat(v.precio_kg) * 10000) / 10;
     // La moneda guardada. Antes no se ponía y una venta en pesos, al editarla,
@@ -568,14 +572,16 @@ function aplicarKgModo() {
     document.getElementById('prodHaWrap').style.display = porHa ? 'flex' : 'none';
     ha.required = porHa;
     if (porHa && !ha.dataset.tocado) ha.value = haDelLoteP();
-    document.getElementById('prodKgsLbl').textContent = porHa ? 'Kg por hectárea' : 'Kilogramos entregados';
-    document.getElementById('prodKgs').placeholder = porHa ? 'Ej: 3500' : 'Ej: 150.50';
+    const kgs = document.getElementById('prodKgs');
+    document.getElementById('prodKgsLbl').textContent = porHa ? 'Kg por hectárea' : 'Toneladas entregadas';
+    kgs.placeholder = porHa ? 'Ej: 3500' : 'Ej: 30.5';
     calcPreview();
 }
+// Total en kg: el campo es toneladas (total) o kg/ha (por hectárea), como el servidor.
 function kgTotalesP() {
-    const kgs = parseFloat(document.getElementById('prodKgs').value) || 0;
-    if (document.getElementById('prodKgModo').value !== 'ha') return kgs;
-    return kgs * (parseFloat(document.getElementById('prodHa').value) || 0);
+    const v = parseFloat(document.getElementById('prodKgs').value) || 0;
+    if (document.getElementById('prodKgModo').value !== 'ha') return v * 1000;
+    return v * (parseFloat(document.getElementById('prodHa').value) || 0);
 }
 
 function calcPreview() {
@@ -584,7 +590,7 @@ function calcPreview() {
     const hint  = document.getElementById('prodKgsHint');
     const porHa = document.getElementById('prodKgModo').value === 'ha';
     hint.hidden = !(porHa && kgs > 0);
-    if (!hint.hidden) hint.textContent = '= ' + kgs.toLocaleString('es-AR', {maximumFractionDigits:2}) + ' kg en total';
+    if (!hint.hidden) hint.textContent = '= ' + (kgs / 1000).toLocaleString('es-AR', {maximumFractionDigits:3}) + ' t en total';
     const total = kgs * precio;
     const prev  = document.getElementById('prodPreview');
     if (total > 0) {
