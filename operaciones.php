@@ -28,6 +28,18 @@ $con_observaciones = operaciones_tiene_columna($pdo, 'observaciones');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
+    /* Un mismo formulario no se guarda dos veces. Con señal lenta, el productor
+       apretaba Guardar de nuevo y quedaba el gasto duplicado. Cada apertura del
+       formulario lleva un envio_id; se anota al guardar bien. Los pedidos de una
+       misma sesión se atienden de a uno (la sesión queda trabada mientras corre
+       el primero), así que el segundo ya encuentra el número anotado. */
+    $envio_id = preg_replace('/[^a-z0-9]/i', '', (string)($_POST['envio_id'] ?? ''));
+    if ($_POST['action'] === 'add' && $envio_id !== ''
+        && in_array($envio_id, $_SESSION['ops_envios'] ?? [], true)) {
+        set_flash('success', 'Gasto guardado.');   // ya lo guardó el primer envío
+        header('Location: ' . ops_volver()); exit;
+    }
+
     // ─── Shared logic: parse cultivo info (solo para add/edit) ───────────────
     $lote_id     = $_POST['lote_id'] ?? null;
     $cultivo_info = !empty($_POST['form_cultivo']) ? $_POST['form_cultivo'] : null;
@@ -106,6 +118,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         // se divide por las hectáreas para pasarla a cantidad/ha, igual que el preview JS.
         // Debe usar las MISMAS hectáreas con las que luego se multiplica, para que se cancelen:
         // con varios lotes, la suma de las ha de todos.
+        /* "Otros" con monto total: la labor viene como monto total y cada insumo
+           con cantidad total y monto total. Se pasa a cant/ha y precio unitario. */
+        $otros_total = ($grupo === 'otros' && ($_POST['modo_precio_labor'] ?? 'ha') === 'total');
+        if ($otros_total) $modo_calculo = 'total';
         $ha_total = array_sum(array_column($destinos, 'ha'));
         $factor_division = ($modo_calculo === 'total' && $ha_total > 0) ? $ha_total : 1;
 
@@ -115,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             /* Sólo en "Otros": el productor puede poner el monto total (la luz,
                un flete) y lo dividimos por las ha de la labor de todos los
                lotes. Se guarda como precio/ha, igual que cualquier labor. */
-            if ($grupo === 'otros' && ($_POST['modo_precio_labor'] ?? 'ha') === 'total') {
+            if ($otros_total) {
                 $ha_labor = array_sum(array_column($destinos, 'cant_ha'));
                 if ($ha_labor <= 0) {
                     set_flash('error', 'No se guardó: para repartir el monto total hacen falta las hectáreas.');
@@ -134,11 +150,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 $nom_lib= $_POST['nombre_libre_ins'][$i] ?? '';
                 if (!$ins_id && trim($nom_lib) === '') continue; // Fila vacía
 
+                $cant = (float)$_POST['cantidad_ha_ins'][$i];
+                $p    = (float)$_POST['precio_unitario_ins'][$i];
+                if ($otros_total) {
+                    // Lo cargado es el monto total del insumo: precio unitario = monto / cantidad.
+                    if ($cant <= 0) {
+                        set_flash('error', 'No se guardó: con monto total, cada insumo necesita su cantidad total.');
+                        header('Location: ' . ops_volver()); exit;
+                    }
+                    $p = $p / $cant;
+                }
                 $filas_ins[] = [
                     'real_ins_id' => ($ins_id && $ins_id !== 'manual') ? $ins_id : null,
                     'real_nom'    => ($ins_id === 'manual') ? trim($nom_lib) : null,
-                    'c' => (float)$_POST['cantidad_ha_ins'][$i] / $factor_division, // modo "total" → pasa a cant/ha
-                    'p' => (float)$_POST['precio_unitario_ins'][$i],
+                    'c' => $cant / $factor_division, // modo "total" → pasa a cant/ha
+                    'p' => $p,
                 ];
             }
         }
@@ -243,6 +269,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             set_flash('success', 'Se borró la carga: ' . count($ids) . ' gastos, con su stock devuelto.');
         }
         $pdo->commit();
+        if ($_POST['action'] === 'add' && $envio_id !== '') {
+            $_SESSION['ops_envios'] = array_slice(array_merge($_SESSION['ops_envios'] ?? [], [$envio_id]), -30);
+        }
         header('Location: ' . ops_volver()); exit;
     } catch (Exception $e) {
         $pdo->rollBack();
@@ -863,7 +892,8 @@ function colorGrupo($g) {
 <div id="addOpModal" class="modal-wrapper">
     <div class="glass-panel modal-panel" style="max-width: 520px;">
         <h2 id="opModalTitle" style="margin-bottom: 20px;">Registrar Gasto / Labor</h2>
-        <form method="POST" onsubmit="return validarMultiLote()" style="display: flex; flex-direction: column; gap: 14px;">
+        <form method="POST" id="opForm" onsubmit="return enviarGasto(this)" style="display: flex; flex-direction: column; gap: 14px;">
+            <input type="hidden" name="envio_id" id="opEnvioId" value="">
             <?php csrf_field(); ?>
             <input type="hidden" name="action" id="opAction" value="add">
             <input type="hidden" name="id"     id="opId"     value="">
@@ -989,6 +1019,20 @@ function colorGrupo($g) {
                 </small>
             </div>
 
+            <?php /* Sólo para "Otros Gastos" (luz, fletes, análisis): se paga un
+                     total y el productor no tiene por qué dividirlo. Vale para la
+                     labor (monto total) y para los insumos (cantidad total y monto
+                     total de cada uno). El servidor lo pasa a por ha / precio
+                     unitario. Los demás grupos siguen como siempre. */ ?>
+            <div id="divModoPrecioLabor" style="display:none; flex-direction:column; gap:5px;">
+                <label for="modoPrecioLabor">¿Cómo cargás el monto?</label>
+                <select name="modo_precio_labor" id="modoPrecioLabor" onchange="aplicarModoPrecioLabor()"
+                    style="padding: 10px; border-radius: 6px; border: 1px dashed var(--accent); background: rgba(96,165,250,0.05); color: var(--text-primary);">
+                    <option value="ha">Por hectárea</option>
+                    <option value="total">Monto total (se divide solo por las hectáreas)</option>
+                </select>
+            </div>
+
             <!-- Modo de Ingreso (Insumos) -->
             <div id="modoCalculoContainer" style="display: none; flex-direction: column; gap: 5px; margin-top: 5px;">
                 <label for="modoCalculoSelect">Modo de Ingreso para Insumos</label>
@@ -1002,17 +1046,6 @@ function colorGrupo($g) {
             <!-- SECCIÓN LABOR -->
             <div id="sectionLabor" style="display: flex; flex-direction: column; gap: 14px; background:var(--n-25); padding:10px; border-radius:8px; border:1px solid var(--border);">
                 <div style="font-size:0.9rem; font-weight:600; color:var(--text-muted); border-bottom:1px solid var(--border); padding-bottom:5px;">Datos de la Labor</div>
-                <?php /* Sólo para "Otros Gastos" (luz, fletes, análisis): se paga un
-                         total y el productor no tiene por qué dividirlo. El servidor
-                         lo pasa a precio/ha. Los demás grupos siguen por ha. */ ?>
-                <div id="divModoPrecioLabor" style="display:none; flex-direction:column; gap:5px;">
-                    <label for="modoPrecioLabor">¿Cómo cargás el monto?</label>
-                    <select name="modo_precio_labor" id="modoPrecioLabor" onchange="aplicarModoPrecioLabor()"
-                        style="padding: 10px; border-radius: 6px; border: 1px dashed var(--accent); background: rgba(96,165,250,0.05); color: var(--text-primary);">
-                        <option value="ha">Precio por hectárea</option>
-                        <option value="total">Monto total (se divide solo por las hectáreas)</option>
-                    </select>
-                </div>
                 <div style="display: flex; flex-direction: column; gap: 5px;">
                     <label for="proveedorInput">Proveedor del Servicio</label>
                     <input type="text" name="proveedor_servicio" id="proveedorInput"
@@ -1092,7 +1125,7 @@ function colorGrupo($g) {
 
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px;">
                 <button type="button" class="btn" onclick="closeOpModal()" style="background: rgba(255,255,255,0.1); color: var(--text-primary);">Cancelar</button>
-                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Guardar</button>
+                <button type="submit" class="btn btn-primary" id="opGuardarBtn"><i class="fas fa-save"></i> Guardar</button>
             </div>
         </form>
     </div>
@@ -1307,7 +1340,8 @@ function onInsumoChangeRow(sel, skipPriceOverride = false) {
     // operación está en pesos, el número y la moneda no coinciden, que es justo como
     // quedaron mal etiquetadas las cargas viejas. No lo cambiamos solos —la regla de la
     // app es guardar lo que se pagó, no reinterpretarlo— pero sí lo avisamos.
-    if (precio > 0 && !skipPriceOverride) {
+    // Con "monto total" el campo es el total pagado, no el precio unitario: no se pisa.
+    if (precio > 0 && !skipPriceOverride && !precioLaborEsTotal()) {
         priceField.value = precio;
         row.dataset.precioCatalogo = '1';
     }
@@ -1554,6 +1588,37 @@ function validarMultiLote() {
     return true;
 }
 
+/* ───── Un solo envío por formulario ─────
+   Con señal lenta se apretaba Guardar dos veces y el gasto quedaba duplicado.
+   El botón se traba al primer envío, y el servidor además descarta un
+   segundo envío con el mismo envio_id (ver el POST). */
+function nuevoEnvioGasto() {
+    document.getElementById('opEnvioId').value =
+        Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    const btn = document.getElementById('opGuardarBtn');
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-save"></i> Guardar';
+}
+function enviarGasto(form) {
+    if (!validarMultiLote()) return false;
+    if (form.dataset.enviando === '1') return false;
+    form.dataset.enviando = '1';
+    const btn = document.getElementById('opGuardarBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando…';
+    return true;
+}
+// Volver con "atrás" puede mostrar la página guardada con el botón trabado.
+// Se destraba, pero con el MISMO envio_id: si se reenvía, el servidor lo frena.
+window.addEventListener('pageshow', () => {
+    const form = document.getElementById('opForm');
+    const btn  = document.getElementById('opGuardarBtn');
+    if (!form || !btn) return;
+    delete form.dataset.enviando;
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-save"></i> Guardar';
+});
+
 /* ───── Toggle campo libre "Otros" ───── */
 function toggleGrupoDesc() {
     const g    = document.getElementById('grupoGastoSelect').value;
@@ -1575,19 +1640,38 @@ function toggleGrupoDesc() {
 function precioLaborEsTotal() {
     const sel = document.getElementById('modoPrecioLabor');
     return document.getElementById('grupoGastoSelect').value === 'otros'
-        && document.getElementById('tipoCompSelect').value !== 'insumo'
         && !!sel && sel.value === 'total';
 }
 function aplicarModoPrecioLabor() {
     const esOtros = document.getElementById('grupoGastoSelect').value === 'otros';
     const sel = document.getElementById('modoPrecioLabor');
+    const antes = sel.dataset.antes || 'ha';
     if (!esOtros) sel.value = 'ha';
     document.getElementById('divModoPrecioLabor').style.display = esOtros ? 'flex' : 'none';
+    // Al salir de "monto total", los insumos vuelven a cargarse por ha.
+    if (antes === 'total' && sel.value !== 'total') document.getElementById('modoCalculoSelect').value = 'ha';
+    sel.dataset.antes = sel.value;
+    toggleFormMode();
+}
+/* Etiquetas según "monto total": la labor pide el monto; cada insumo, su
+   cantidad total y su monto total (el servidor saca el precio unitario). */
+function etiquetasMontoTotal() {
     const total = precioLaborEsTotal();
+    const modoCalc = document.getElementById('modoCalculoSelect');
+    if (total) modoCalc.value = 'total';
+    // Con monto total, las ha de la labor arrancan con las del lote (editables;
+    // tocadas a mano, se respetan). En receta ya siguen a las aplicadas.
+    const cantLabor = document.getElementById('cantHaLabor');
+    if (total && !cantLabor.dataset.tocado) cantLabor.value = haLaborPorDefecto();
     document.getElementById('lblPrecioLabor').dataset.base = total ? 'Monto total' : 'Precio / Ha.';
     document.getElementById('priceHaLabor').placeholder = total ? 'Ej: 850000' : 'Ej: 4500';
+    document.querySelectorAll('#insumosContainer .price-ins-input').forEach(inp => {
+        const lbl = inp.parentElement.querySelector('.lbl-moneda-precio');
+        if (lbl) lbl.dataset.base = total ? 'Monto total' : 'Precio unit.';
+        inp.placeholder = total ? 'Ej: 1200' : 'Ej: 6.50';
+    });
     sincronizarLabelsMoneda();
-    updateCostoPreview();
+    return total;
 }
 
 /* ───── Toggle requeridos en filas de insumo ───── */
@@ -1630,7 +1714,10 @@ function toggleFormMode() {
         if(divCargas) divCargas.style.display = 'flex';
         setInsumoRowsRequired(true);   // ✔ reactivar required en insumos visibles
     }
-    
+
+    // "Otros" con monto total: los insumos van siempre en total, no hay que elegirlo.
+    if (etiquetasMontoTotal() && modoCalculoContainer) modoCalculoContainer.style.display = 'none';
+
     const modoCalculo = document.getElementById('modoCalculoSelect') ? document.getElementById('modoCalculoSelect').value : 'ha';
     document.querySelectorAll('.lbl-cant-ins').forEach(lbl => {
         lbl.textContent = (modoCalculo === 'total') ? 'Cant. Total' : 'Cant/Ha';
@@ -1643,6 +1730,8 @@ function toggleFormMode() {
     if (mode === 'receta_labor') {
         if (!cantLabor.dataset.tocado) cantLabor.value = haLaborPorDefecto();
         if (lblCantHa) lblCantHa.innerHTML = 'Hectáreas de la labor <small style="color:var(--text-muted);">(las aplicadas; podés cambiarlas)</small>';
+    } else if (precioLaborEsTotal()) {
+        if (lblCantHa) lblCantHa.innerHTML = 'Hectáreas <small style="color:var(--text-muted);">(las del lote; podés cambiarlas)</small>';
     } else {
         if (lblCantHa) lblCantHa.textContent = 'Cantidad de Has.';
     }
@@ -1670,7 +1759,7 @@ function prefillHectareasFromLote() {
     // En receta, la labor arranca con las hectáreas aplicadas (si no se tocó a mano).
     const mode = document.getElementById('tipoCompSelect').value;
     const cantLabor = document.getElementById('cantHaLabor');
-    if (mode === 'receta_labor' && cantLabor && !cantLabor.dataset.tocado) cantLabor.value = haLaborPorDefecto();
+    if ((mode === 'receta_labor' || precioLaborEsTotal()) && cantLabor && !cantLabor.dataset.tocado) cantLabor.value = haLaborPorDefecto();
     updateCostoPreview();
 }
 
@@ -1739,10 +1828,13 @@ function updateCostoPreview() {
         const factor = (modoCalculo === 'total' && haTotal > 0) ? haTotal : 1;
 
         const rows = document.querySelectorAll('.insumo-row');
+        const montoTotal = precioLaborEsTotal();
         rows.forEach(r => {
             const cant = (parseFloat(r.querySelector('.cant-ins-input').value) || 0) / factor;
             const price = parseFloat(r.querySelector('.price-ins-input').value) || 0;
-            costo += (cant * price * haTotal);
+            // "Otros" con monto total: el campo de precio ya es el total del insumo.
+            if (montoTotal) { if (cant > 0 && haTotal > 0) costo += price; }
+            else costo += (cant * price * haTotal);
         });
     }
     const prev = document.getElementById('costoPreview');
@@ -1812,7 +1904,10 @@ function renderRecetaPreview() {
             nombre = (sel.options[sel.selectedIndex].text.split(' — ')[0] || '').trim();
         }
         const cantHa = (parseFloat(r.querySelector('.cant-ins-input').value) || 0) / factor;
-        const precio = parseFloat(r.querySelector('.price-ins-input').value) || 0;
+        const cantCampo = parseFloat(r.querySelector('.cant-ins-input').value) || 0;
+        const precioCampo = parseFloat(r.querySelector('.price-ins-input').value) || 0;
+        // "Otros" con monto total: el campo es el total del insumo → precio unitario.
+        const precio = precioLaborEsTotal() ? (cantCampo > 0 ? precioCampo / cantCampo : 0) : precioCampo;
         if (!nombre && cantHa === 0) return; // fila vacía
         const cantCarga = cantHa * haPorCarga;
         const cantTotal = cantHa * haAplic;
@@ -1908,6 +2003,8 @@ function renderRecetaPreview() {
 function openAddModal() {
     document.getElementById('opModalTitle').innerText = '➕ Registrar Gasto / Labor';
     document.getElementById('opAction').value = 'add';
+    delete document.getElementById('opForm').dataset.enviando;
+    nuevoEnvioGasto();
     document.getElementById('opId').value     = '';
     document.getElementById('fechaInput').value = '<?= date('Y-m-d') ?>';
     // Reset selects
@@ -1945,6 +2042,8 @@ function openAddModal() {
 function editOp(op) {
     document.getElementById('opModalTitle').innerText = '✏️ Editar Gasto / Labor';
     document.getElementById('opAction').value = 'edit';
+    delete document.getElementById('opForm').dataset.enviando;
+    nuevoEnvioGasto();
     document.getElementById('opId').value     = op.id;
 
     document.getElementById('grupoGastoSelect').value = op.grupo_gasto;

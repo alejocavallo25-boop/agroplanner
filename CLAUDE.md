@@ -108,8 +108,14 @@ consulta filtra por `usuario_id` de la sesión.
   prepares nativos y la columna "no existía").
 - **"Otros Gastos" admite monto total** (`modo_precio_labor=total`): el
   servidor lo divide por la suma de las ha de la labor de todos los lotes y
-  guarda precio/ha como cualquier labor. Sólo en ese grupo; los demás, por ha.
-  Al editar se muestra por ha (es lo guardado).
+  guarda precio/ha como cualquier labor. En insumos, cada fila va con cantidad
+  total y monto total: precio unitario = monto / cantidad (fuerza
+  `modo_calculo=total`). Sólo en ese grupo; los demás, como siempre. Al editar
+  se muestra por ha (es lo guardado).
+- **Un formulario se guarda una vez**: cada apertura lleva `envio_id`; el
+  servidor lo anota en `$_SESSION['ops_envios']` tras el commit y descarta un
+  segundo "add" con el mismo (el lock de sesión los atiende de a uno). El botón
+  se traba al enviar. Con señal lenta se apretaba dos veces y se duplicaba.
 - **Para varios lotes hay un solo camino: "Repartir en varios lotes"** del
   formulario. Hubo una planilla aparte (`carga_lotes.php`) y se sacó: hacía lo
   mismo y confundía. Para quien tiene muchos lotes, la lista tiene botones por
