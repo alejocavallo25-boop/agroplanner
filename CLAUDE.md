@@ -125,7 +125,7 @@ consulta filtra por `usuario_id` de la sesión.
 
 ## Producción y ventas (`produccion.php`)
 
-- La cantidad se carga en **toneladas entregadas** o en **kg/ha** (`kg_modo=ha`
+- La cantidad se carga en **toneladas entregadas** o en **t/ha** (`kg_modo=ha`
   × `ha_cosecha`, que arranca con la superficie del lote). Se guarda siempre el
   total en kg (`kg_cosechados`); la pantalla muestra toneladas. Al editar se
   muestran las toneladas totales.

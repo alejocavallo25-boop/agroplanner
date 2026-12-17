@@ -22,11 +22,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     if (($_POST['kg_modo'] ?? 'total') === 'ha') {
         $ha_cosecha = (float)($_POST['ha_cosecha'] ?? 0);
         if ($ha_cosecha <= 0) {
-            set_flash('error', 'No se guardó: para cargar kg por hectárea hacen falta las hectáreas cosechadas.');
+            set_flash('error', 'No se guardó: para cargar toneladas por hectárea hacen falta las hectáreas cosechadas.');
             header("Location: produccion.php"); exit;
         }
-        // Por ha el campo viene en kg/ha (no en toneladas).
-        $kg_total = (float)($_POST['kg'] ?? 0) * $ha_cosecha;
+        // Por ha el campo viene en toneladas por ha.
+        $kg_total = (float)($_POST['kg'] ?? 0) * 1000 * $ha_cosecha;
     }
 
     // ── Agregar venta parcial ─────────────────────────────────────────────────
@@ -573,15 +573,15 @@ function aplicarKgModo() {
     ha.required = porHa;
     if (porHa && !ha.dataset.tocado) ha.value = haDelLoteP();
     const kgs = document.getElementById('prodKgs');
-    document.getElementById('prodKgsLbl').textContent = porHa ? 'Kg por hectárea' : 'Toneladas entregadas';
-    kgs.placeholder = porHa ? 'Ej: 3500' : 'Ej: 30.5';
+    document.getElementById('prodKgsLbl').textContent = porHa ? 'Toneladas por hectárea' : 'Toneladas entregadas';
+    kgs.placeholder = porHa ? 'Ej: 3.5' : 'Ej: 30.5';
     calcPreview();
 }
-// Total en kg: el campo es toneladas (total) o kg/ha (por hectárea), como el servidor.
+// Total en kg: el campo es toneladas (total) o toneladas/ha (por hectárea), como el servidor.
 function kgTotalesP() {
     const v = parseFloat(document.getElementById('prodKgs').value) || 0;
     if (document.getElementById('prodKgModo').value !== 'ha') return v * 1000;
-    return v * (parseFloat(document.getElementById('prodHa').value) || 0);
+    return v * 1000 * (parseFloat(document.getElementById('prodHa').value) || 0);
 }
 
 function calcPreview() {
