@@ -112,6 +112,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         if ($con_labor) {
             $precio_u  = (float)($_POST['precio_unitario'] ?? 0);
             $proveedor = $_POST['proveedor_servicio'] ?? '';
+            /* Sólo en "Otros": el productor puede poner el monto total (la luz,
+               un flete) y lo dividimos por las ha de la labor de todos los
+               lotes. Se guarda como precio/ha, igual que cualquier labor. */
+            if ($grupo === 'otros' && ($_POST['modo_precio_labor'] ?? 'ha') === 'total') {
+                $ha_labor = array_sum(array_column($destinos, 'cant_ha'));
+                if ($ha_labor <= 0) {
+                    set_flash('error', 'No se guardó: para repartir el monto total hacen falta las hectáreas.');
+                    header('Location: ' . ops_volver()); exit;
+                }
+                $precio_u = $precio_u / $ha_labor;
+            }
             if ($tipo_comp === 'receta_labor') {
                 $cargas = !empty($_POST['cargas']) ? (int)$_POST['cargas'] : null;
             }
@@ -991,6 +1002,17 @@ function colorGrupo($g) {
             <!-- SECCIÓN LABOR -->
             <div id="sectionLabor" style="display: flex; flex-direction: column; gap: 14px; background:var(--n-25); padding:10px; border-radius:8px; border:1px solid var(--border);">
                 <div style="font-size:0.9rem; font-weight:600; color:var(--text-muted); border-bottom:1px solid var(--border); padding-bottom:5px;">Datos de la Labor</div>
+                <?php /* Sólo para "Otros Gastos" (luz, fletes, análisis): se paga un
+                         total y el productor no tiene por qué dividirlo. El servidor
+                         lo pasa a precio/ha. Los demás grupos siguen por ha. */ ?>
+                <div id="divModoPrecioLabor" style="display:none; flex-direction:column; gap:5px;">
+                    <label for="modoPrecioLabor">¿Cómo cargás el monto?</label>
+                    <select name="modo_precio_labor" id="modoPrecioLabor" onchange="aplicarModoPrecioLabor()"
+                        style="padding: 10px; border-radius: 6px; border: 1px dashed var(--accent); background: rgba(96,165,250,0.05); color: var(--text-primary);">
+                        <option value="ha">Precio por hectárea</option>
+                        <option value="total">Monto total (se divide solo por las hectáreas)</option>
+                    </select>
+                </div>
                 <div style="display: flex; flex-direction: column; gap: 5px;">
                     <label for="proveedorInput">Proveedor del Servicio</label>
                     <input type="text" name="proveedor_servicio" id="proveedorInput"
@@ -1012,9 +1034,10 @@ function colorGrupo($g) {
                         <?php /* Este decía pesos y el de los insumos decía dólares, en
                                  el mismo formulario. Ahora los dos siguen al selector
                                  de moneda de más arriba. */ ?>
-                        <label for="priceHaLabor" class="lbl-moneda-precio" data-base="Precio / Ha.">Precio / Ha.</label>
+                        <label for="priceHaLabor" id="lblPrecioLabor" class="lbl-moneda-precio" data-base="Precio / Ha.">Precio / Ha.</label>
                         <input type="number" step="0.0001" name="precio_unitario" id="priceHaLabor" placeholder="Ej: 4500"
                             style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--n-0); color: var(--text-primary);">
+                        <small id="hintPrecioHa" style="color:var(--text-muted);" hidden></small>
                     </div>
                 </div>
             </div>
@@ -1543,6 +1566,28 @@ function toggleGrupoDesc() {
         cont.style.display = 'none';
         inp.required = false;
     }
+    aplicarModoPrecioLabor();
+}
+
+/* ───── "Otros": precio por ha o monto total ─────
+   Sólo en Otros Gastos se puede cargar el total (la luz, un flete) y el
+   servidor lo divide por las ha. Los demás grupos siguen siempre por ha. */
+function precioLaborEsTotal() {
+    const sel = document.getElementById('modoPrecioLabor');
+    return document.getElementById('grupoGastoSelect').value === 'otros'
+        && document.getElementById('tipoCompSelect').value !== 'insumo'
+        && !!sel && sel.value === 'total';
+}
+function aplicarModoPrecioLabor() {
+    const esOtros = document.getElementById('grupoGastoSelect').value === 'otros';
+    const sel = document.getElementById('modoPrecioLabor');
+    if (!esOtros) sel.value = 'ha';
+    document.getElementById('divModoPrecioLabor').style.display = esOtros ? 'flex' : 'none';
+    const total = precioLaborEsTotal();
+    document.getElementById('lblPrecioLabor').dataset.base = total ? 'Monto total' : 'Precio / Ha.';
+    document.getElementById('priceHaLabor').placeholder = total ? 'Ej: 850000' : 'Ej: 4500';
+    sincronizarLabelsMoneda();
+    updateCostoPreview();
 }
 
 /* ───── Toggle requeridos en filas de insumo ───── */
@@ -1667,9 +1712,25 @@ function updateCostoPreview() {
         destinos = [{ sup, ha: hect, labor: parseFloat(document.getElementById('cantHaLabor').value) || 0 }];
     }
     let costo = 0;
+    const hint = document.getElementById('hintPrecioHa');
+    if (hint) hint.hidden = true;
     if (mode === 'labor' || mode === 'receta_labor') {
         const price = parseFloat(document.getElementById('priceHaLabor').value) || 0;
-        destinos.forEach(d => costo += d.labor * price);
+        if (precioLaborEsTotal()) {
+            // Monto total: se reparte por las ha de la labor de todos los lotes, como el servidor.
+            const haLabor = destinos.reduce((s, d) => s + d.labor, 0);
+            if (haLabor > 0) {
+                costo += price;
+                if (hint && price > 0) {
+                    const sim = document.getElementById('monedaSelect')?.value === 'ARS' ? '$' : 'US$';
+                    const fmt = n => n.toLocaleString('es-AR', {minimumFractionDigits:2, maximumFractionDigits:2});
+                    hint.textContent = `= ${sim} ${fmt(price / haLabor)} por ha (${fmt(haLabor)} ha)`;
+                    hint.hidden = false;
+                }
+            }
+        } else {
+            destinos.forEach(d => costo += d.labor * price);
+        }
     }
     if (mode === 'insumo' || mode === 'receta_labor') {
         const modoCalculo = document.getElementById('modoCalculoSelect') ? document.getElementById('modoCalculoSelect').value : 'ha';
@@ -1719,9 +1780,11 @@ function renderRecetaPreview() {
     const gSel = document.getElementById('grupoGastoSelect');
     const gDesc = document.getElementById('grupoDescInput').value.trim();
     const titulo = (gDesc || (gSel ? gSel.options[gSel.selectedIndex].text.replace(/[^\wáéíóúñ\s/]/gi, '').trim() : 'RECETA')).toUpperCase();
-    const laborPrecio = parseFloat(document.getElementById('priceHaLabor').value) || 0;
     // La labor sobre las hectáreas que dice el campo (por defecto, las aplicadas).
     const laborHa     = parseFloat(document.getElementById('cantHaLabor').value) || haAplic;
+    const laborCampo  = parseFloat(document.getElementById('priceHaLabor').value) || 0;
+    // En "Otros" con monto total, el campo es el total: la receta muestra el precio/ha.
+    const laborPrecio = (precioLaborEsTotal() && laborHa > 0) ? laborCampo / laborHa : laborCampo;
     const laborTotal  = laborPrecio * laborHa;
 
     // Fecha
@@ -1850,6 +1913,7 @@ function openAddModal() {
     // Reset selects
     document.getElementById('grupoGastoSelect').value = 'siembra';
     document.getElementById('tipoCompSelect').value   = 'labor';
+    document.getElementById('modoPrecioLabor').value  = 'ha';
     document.getElementById('loteSelect').value       = '';
     document.getElementById('grupoDescInput').value   = '';
     document.getElementById('proveedorInput').value   = '';
@@ -1884,6 +1948,8 @@ function editOp(op) {
     document.getElementById('opId').value     = op.id;
 
     document.getElementById('grupoGastoSelect').value = op.grupo_gasto;
+    // Lo guardado es precio/ha: al editar se muestra así.
+    document.getElementById('modoPrecioLabor').value  = 'ha';
     document.getElementById('grupoDescInput').value   = op.grupo_descripcion || '';
     document.getElementById('tipoCompSelect').value   = (op.tipo_componente === 'multi_insumo') ? 'insumo' : op.tipo_componente;
     document.getElementById('loteSelect').value       = op.lote_id;

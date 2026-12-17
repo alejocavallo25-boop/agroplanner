@@ -106,6 +106,10 @@ consulta filtra por `usuario_id` de la sesión.
   defecto de toda carga nueva: USD. `observaciones` depende de migración:
   `operaciones_tiene_columna()` (con `quote()`: `SHOW ... LIKE ?` falla con
   prepares nativos y la columna "no existía").
+- **"Otros Gastos" admite monto total** (`modo_precio_labor=total`): el
+  servidor lo divide por la suma de las ha de la labor de todos los lotes y
+  guarda precio/ha como cualquier labor. Sólo en ese grupo; los demás, por ha.
+  Al editar se muestra por ha (es lo guardado).
 - **Para varios lotes hay un solo camino: "Repartir en varios lotes"** del
   formulario. Hubo una planilla aparte (`carga_lotes.php`) y se sacó: hacía lo
   mismo y confundía. Para quien tiene muchos lotes, la lista tiene botones por
