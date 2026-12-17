@@ -12,6 +12,19 @@ validate_csrf();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
+    /* Los kilos se pueden cargar por hectárea: se multiplican por las ha
+       cosechadas (por defecto las del lote) y se guarda el total, como siempre.
+       El precio sigue siendo por kg. */
+    $kg_total = (float)($_POST['kg'] ?? 0);
+    if (($_POST['kg_modo'] ?? 'total') === 'ha') {
+        $ha_cosecha = (float)($_POST['ha_cosecha'] ?? 0);
+        if ($ha_cosecha <= 0) {
+            set_flash('error', 'No se guardó: para cargar kg por hectárea hacen falta las hectáreas cosechadas.');
+            header("Location: produccion.php"); exit;
+        }
+        $kg_total = $kg_total * $ha_cosecha;
+    }
+
     // ── Agregar venta parcial ─────────────────────────────────────────────────
     if ($_POST['action'] === 'add') {
         $lote_id = (int)$_POST['lote_id'];
@@ -26,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         // La moneda en que se vendió. No se convierte al guardar: se convierte al mirar.
         $moneda = (($_POST['moneda'] ?? 'ARS') === 'USD') ? 'USD' : 'ARS';
         $stmt = $pdo->prepare("INSERT INTO produccion_ventas (lote_id, cultivo_id, kg_cosechados, precio_kg, moneda, fecha_venta, usuario_id, campania_vendida, cultivo_vendido, notas) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$lote_id, $cultivo_id, (float)$_POST['kg'], (float)$_POST['precio'], $moneda, $_POST['fecha'], $usuario_id, $campania, $cultivo, trim($_POST['notas'] ?? '')]);
+        $stmt->execute([$lote_id, $cultivo_id, $kg_total, (float)$_POST['precio'], $moneda, $_POST['fecha'], $usuario_id, $campania, $cultivo, trim($_POST['notas'] ?? '')]);
         // NO cerramos la campaña automáticamente — el usuario lo hace manualmente
         set_flash('success', 'Venta registrada exitosamente.');
         header("Location: produccion.php"); exit;
@@ -35,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     } elseif ($_POST['action'] === 'edit') {
         $moneda = (($_POST['moneda'] ?? 'ARS') === 'USD') ? 'USD' : 'ARS';
         $stmt = $pdo->prepare("UPDATE produccion_ventas SET kg_cosechados=?, precio_kg=?, moneda=?, fecha_venta=?, notas=? WHERE id=? AND usuario_id=?");
-        $stmt->execute([(float)$_POST['kg'], (float)$_POST['precio'], $moneda, $_POST['fecha'], trim($_POST['notas'] ?? ''), (int)$_POST['id'], $usuario_id]);
+        $stmt->execute([$kg_total, (float)$_POST['precio'], $moneda, $_POST['fecha'], trim($_POST['notas'] ?? ''), (int)$_POST['id'], $usuario_id]);
         set_flash('success', 'Venta actualizada exitosamente.');
         header("Location: produccion.php"); exit;
 
@@ -86,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 }
 
 // ── Datos ─────────────────────────────────────────────────────────────────────
-$stmt = $pdo->prepare("SELECT id, nombre, campania, cultivo_actual FROM lotes WHERE usuario_id=? ORDER BY nombre");
+$stmt = $pdo->prepare("SELECT id, nombre, superficie, campania, cultivo_actual FROM lotes WHERE usuario_id=? ORDER BY nombre");
 $stmt->execute([$usuario_id]);
 $lotes = $stmt->fetchAll();
 $lotes_json = json_encode($lotes);
@@ -376,12 +389,32 @@ require_once 'includes/header.php';
                 </select>
             </div>
 
+            <?php /* Kilos totales o por hectárea. Por ha, se multiplican por las ha
+                     cosechadas (arrancan con las del lote, editables) y se guarda
+                     el total. El precio sigue siendo por kg. */ ?>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
                 <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label for="prodKgs">Kilogramos entregados</label>
+                    <label for="prodKgModo">¿Cómo cargás los kilos?</label>
+                    <select name="kg_modo" id="prodKgModo" onchange="aplicarKgModo()"
+                        style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-color); color: var(--text-primary);">
+                        <option value="total">Total entregado</option>
+                        <option value="ha">Por hectárea</option>
+                    </select>
+                </div>
+                <div id="prodHaWrap" style="display: none; flex-direction: column; gap: 5px;">
+                    <label for="prodHa">Hectáreas <small style="color:var(--text-muted);">(las del lote; podés cambiarlas)</small></label>
+                    <input type="number" step="0.01" name="ha_cosecha" id="prodHa" placeholder="Ej: 120"
+                        style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--n-0); color: var(--text-primary);">
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div style="display: flex; flex-direction: column; gap: 5px;">
+                    <label for="prodKgs" id="prodKgsLbl">Kilogramos entregados</label>
                     <input type="number" step="0.01" name="kg" id="prodKgs" required
                         placeholder="Ej: 150.50"
                         style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--n-0); color: var(--text-primary);">
+                    <small id="prodKgsHint" style="color:var(--text-muted);" hidden></small>
                 </div>
                 <?php /* Decía "(USD)" y el ejemplo era 320, que es el precio del
                          trigo en PESOS por kilo (la Cámara lo publica a 320.400 la
@@ -450,6 +483,11 @@ function openAddModal() {
     document.getElementById('cultPContainer').style.display = 'flex';
     document.getElementById('prodKgs').value = '';
     document.getElementById('prodPrecio').value = '';
+    document.getElementById('prodKgModo').value = 'total';
+    document.getElementById('prodHa').value = '';
+    delete document.getElementById('prodHa').dataset.tocado;
+    document.getElementById('prodMoneda').value = 'USD';
+    aplicarKgModo();
     document.getElementById('prodFecha').value = '<?= date('Y-m-d') ?>';
     document.getElementById('prodNotas').value = '';
     document.getElementById('prodPreview').style.display = 'none';
@@ -465,6 +503,14 @@ function openEditModal(v) {
     document.getElementById('loteSelectP').value = v.lote_id;
     document.getElementById('prodKgs').value = v.kg_cosechados;
     document.getElementById('prodPrecio').value = v.precio_kg;
+    // La moneda guardada. Antes no se ponía y una venta en pesos, al editarla,
+    // se volvía a guardar en dólares (lo que mostrara el select).
+    document.getElementById('prodMoneda').value = (v.moneda === 'ARS') ? 'ARS' : 'USD';
+    // Lo guardado son los kilos totales: al editar se muestran así.
+    document.getElementById('prodKgModo').value = 'total';
+    document.getElementById('prodHa').value = '';
+    delete document.getElementById('prodHa').dataset.tocado;
+    aplicarKgModo();
     document.getElementById('prodFecha').value = v.fecha_venta;
     document.getElementById('prodNotas').value = v.notas || '';
     calcPreview();
@@ -504,9 +550,34 @@ function updateCultivosP() {
     }
 }
 
+/* Kilos por hectárea: muestra las ha (las del lote si no se tocaron) y el total. */
+function haDelLoteP() {
+    const lote = lotesRawP.find(l => l.id == document.getElementById('loteSelectP').value);
+    return lote ? (parseFloat(lote.superficie) || '') : '';
+}
+function aplicarKgModo() {
+    const porHa = document.getElementById('prodKgModo').value === 'ha';
+    const ha = document.getElementById('prodHa');
+    document.getElementById('prodHaWrap').style.display = porHa ? 'flex' : 'none';
+    ha.required = porHa;
+    if (porHa && !ha.dataset.tocado) ha.value = haDelLoteP();
+    document.getElementById('prodKgsLbl').textContent = porHa ? 'Kg por hectárea' : 'Kilogramos entregados';
+    document.getElementById('prodKgs').placeholder = porHa ? 'Ej: 3500' : 'Ej: 150.50';
+    calcPreview();
+}
+function kgTotalesP() {
+    const kgs = parseFloat(document.getElementById('prodKgs').value) || 0;
+    if (document.getElementById('prodKgModo').value !== 'ha') return kgs;
+    return kgs * (parseFloat(document.getElementById('prodHa').value) || 0);
+}
+
 function calcPreview() {
-    const kgs   = parseFloat(document.getElementById('prodKgs').value) || 0;
+    const kgs   = kgTotalesP();
     const precio= parseFloat(document.getElementById('prodPrecio').value) || 0;
+    const hint  = document.getElementById('prodKgsHint');
+    const porHa = document.getElementById('prodKgModo').value === 'ha';
+    hint.hidden = !(porHa && kgs > 0);
+    if (!hint.hidden) hint.textContent = '= ' + kgs.toLocaleString('es-AR', {maximumFractionDigits:2}) + ' kg en total';
     const total = kgs * precio;
     const prev  = document.getElementById('prodPreview');
     if (total > 0) {
@@ -524,4 +595,9 @@ function calcPreview() {
 
 document.getElementById('prodKgs').addEventListener('input', calcPreview);
 document.getElementById('prodPrecio').addEventListener('input', calcPreview);
+document.getElementById('prodHa').addEventListener('input', e => { e.target.dataset.tocado = '1'; calcPreview(); });
+// Al cambiar de lote, las ha siguen al lote mientras no se hayan tocado.
+document.getElementById('loteSelectP').addEventListener('change', () => {
+    if (document.getElementById('prodKgModo').value === 'ha') aplicarKgModo();
+});
 </script>

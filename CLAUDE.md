@@ -123,6 +123,12 @@ consulta filtra por `usuario_id` de la sesión.
   "Todos/Ninguno" actúan sobre lo que se ve. La tabla `plantillas_labor` quedó
   en la base sin uso.
 
+## Producción y ventas (`produccion.php`)
+
+- Los kilos se cargan totales o por ha (`kg_modo=ha` × `ha_cosecha`, que arranca
+  con la superficie del lote). Se guarda siempre el total en `kg_cosechados`;
+  el precio es por kg. Al editar se muestra el total.
+
 ## Notas del lote (`includes/lote_notas.php`)
 
 - Libreta por lote en `lotes.php` (tabla `lote_notas`): fecha, texto y la
