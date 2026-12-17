@@ -126,8 +126,12 @@ consulta filtra por `usuario_id` de la sesión.
 ## Producción y ventas (`produccion.php`)
 
 - Los kilos se cargan totales o por ha (`kg_modo=ha` × `ha_cosecha`, que arranca
-  con la superficie del lote). Se guarda siempre el total en `kg_cosechados`;
-  el precio es por kg. Al editar se muestra el total.
+  con la superficie del lote). Se guarda siempre el total en `kg_cosechados`.
+  Al editar se muestra el total.
+- **El precio se carga y se muestra por tonelada, pero se guarda por kg**
+  (`precio_kg` = precio/1000; panel, reportes y chat no cambian). La columna es
+  DECIMAL(14,4): por tonelada sólo entra 1 decimal, por eso el campo es
+  `step=0.1`. Más decimales pide migrar la columna (y el `ingreso_total` generado).
 
 ## Notas del lote (`includes/lote_notas.php`)
 

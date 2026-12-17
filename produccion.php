@@ -14,8 +14,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
     /* Los kilos se pueden cargar por hectárea: se multiplican por las ha
        cosechadas (por defecto las del lote) y se guarda el total, como siempre.
-       El precio sigue siendo por kg. */
+       El precio se carga por tonelada y se guarda por kg (precio_kg), que es lo
+       que usan el panel, los reportes y el chat. */
     $kg_total = (float)($_POST['kg'] ?? 0);
+    $precio_kg = round((float)($_POST['precio'] ?? 0), 1) / 1000;
     if (($_POST['kg_modo'] ?? 'total') === 'ha') {
         $ha_cosecha = (float)($_POST['ha_cosecha'] ?? 0);
         if ($ha_cosecha <= 0) {
@@ -39,7 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         // La moneda en que se vendió. No se convierte al guardar: se convierte al mirar.
         $moneda = (($_POST['moneda'] ?? 'ARS') === 'USD') ? 'USD' : 'ARS';
         $stmt = $pdo->prepare("INSERT INTO produccion_ventas (lote_id, cultivo_id, kg_cosechados, precio_kg, moneda, fecha_venta, usuario_id, campania_vendida, cultivo_vendido, notas) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$lote_id, $cultivo_id, $kg_total, (float)$_POST['precio'], $moneda, $_POST['fecha'], $usuario_id, $campania, $cultivo, trim($_POST['notas'] ?? '')]);
+        $stmt->execute([$lote_id, $cultivo_id, $kg_total, $precio_kg, $moneda, $_POST['fecha'], $usuario_id, $campania, $cultivo, trim($_POST['notas'] ?? '')]);
         // NO cerramos la campaña automáticamente — el usuario lo hace manualmente
         set_flash('success', 'Venta registrada exitosamente.');
         header("Location: produccion.php"); exit;
@@ -48,7 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     } elseif ($_POST['action'] === 'edit') {
         $moneda = (($_POST['moneda'] ?? 'ARS') === 'USD') ? 'USD' : 'ARS';
         $stmt = $pdo->prepare("UPDATE produccion_ventas SET kg_cosechados=?, precio_kg=?, moneda=?, fecha_venta=?, notas=? WHERE id=? AND usuario_id=?");
-        $stmt->execute([$kg_total, (float)$_POST['precio'], $moneda, $_POST['fecha'], trim($_POST['notas'] ?? ''), (int)$_POST['id'], $usuario_id]);
+        $stmt->execute([$kg_total, $precio_kg, $moneda, $_POST['fecha'], trim($_POST['notas'] ?? ''), (int)$_POST['id'], $usuario_id]);
         set_flash('success', 'Venta actualizada exitosamente.');
         header("Location: produccion.php"); exit;
 
@@ -295,7 +297,7 @@ require_once 'includes/header.php';
                         <th>Kilogramos</th>
                         <?php /* Decía "(USD)" fijo, pero cada entrega se muestra con
                                  el símbolo de SU moneda en la celda de abajo. */ ?>
-                        <th>Precio/kg</th>
+                        <th>Precio/t</th>
                         <th>Ingreso</th>
                         <th>Notas</th>
                         <th>Acciones</th>
@@ -312,11 +314,12 @@ require_once 'includes/header.php';
                         $v_precio  = moneda_convertir($pdo, $usuario_id, $v['precio_kg'], $v_moneda, $v['fecha_venta']);
                         $v_ingreso = moneda_convertir($pdo, $usuario_id, $v['ingreso_total'], $v_moneda, $v['fecha_venta']);
                         ?>
-                        <td data-label="Precio/kg">
-                            <?= ap_plata($v_precio) ?>
+                        <?php /* Se guarda por kg; se muestra por tonelada, como se cotiza. */ ?>
+                        <td data-label="Precio/t">
+                            <?= ap_plata($v_precio * 1000) ?>
                             <?php if ($v_moneda !== moneda_actual()): ?>
                                 <br><small style="color:var(--text-muted);">
-                                    vendido <?= $v_moneda === 'USD' ? 'US$' : '$' ?><?= number_format($v['precio_kg'], 2, ',', '.') ?>
+                                    vendido <?= $v_moneda === 'USD' ? 'US$' : '$' ?><?= number_format($v['precio_kg'] * 1000, 2, ',', '.') ?>
                                 </small>
                             <?php endif; ?>
                         </td>
@@ -391,7 +394,7 @@ require_once 'includes/header.php';
 
             <?php /* Kilos totales o por hectárea. Por ha, se multiplican por las ha
                      cosechadas (arrancan con las del lote, editables) y se guarda
-                     el total. El precio sigue siendo por kg. */ ?>
+                     el total. El precio va por tonelada (ver más abajo). */ ?>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
                 <div style="display: flex; flex-direction: column; gap: 5px;">
                     <label for="prodKgModo">¿Cómo cargás los kilos?</label>
@@ -422,9 +425,12 @@ require_once 'includes/header.php';
                          que sumaba estos ingresos contra costos en pesos. Ahora la
                          moneda se elige al lado y el precio es el de un kilo. */ ?>
                 <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label for="prodPrecio">Precio por kg</label>
-                    <input type="number" step="0.0001" name="precio" id="prodPrecio" required
-                        placeholder="Ej: 320.00"
+                    <?php /* Por tonelada, como se cotiza el grano. Se guarda por kg
+                             (precio / 1000) con 4 decimales: por eso acá va 1 decimal,
+                             para no redondear a escondidas lo que no entra. */ ?>
+                    <label for="prodPrecio">Precio por tonelada</label>
+                    <input type="number" step="0.1" name="precio" id="prodPrecio" required
+                        placeholder="Ej: 285"
                         style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--n-0); color: var(--text-primary);">
                 </div>
             </div>
@@ -502,7 +508,8 @@ function openEditModal(v) {
     document.getElementById('cultPContainer').style.display = 'none'; // Al editar no se cambia campaña
     document.getElementById('loteSelectP').value = v.lote_id;
     document.getElementById('prodKgs').value = v.kg_cosechados;
-    document.getElementById('prodPrecio').value = v.precio_kg;
+    // Guardado por kg; el formulario es por tonelada.
+    document.getElementById('prodPrecio').value = Math.round(parseFloat(v.precio_kg) * 10000) / 10;
     // La moneda guardada. Antes no se ponía y una venta en pesos, al editarla,
     // se volvía a guardar en dólares (lo que mostrara el select).
     document.getElementById('prodMoneda').value = (v.moneda === 'ARS') ? 'ARS' : 'USD';
@@ -573,7 +580,7 @@ function kgTotalesP() {
 
 function calcPreview() {
     const kgs   = kgTotalesP();
-    const precio= parseFloat(document.getElementById('prodPrecio').value) || 0;
+    const precio= (parseFloat(document.getElementById('prodPrecio').value) || 0) / 1000;  // por t → por kg
     const hint  = document.getElementById('prodKgsHint');
     const porHa = document.getElementById('prodKgModo').value === 'ha';
     hint.hidden = !(porHa && kgs > 0);
