@@ -205,6 +205,16 @@ consulta filtra por `usuario_id` de la sesión.
   la respuesta por minuto (`max_tokens`), y el respaldo no puede ser de Google.
 - Dictado: Whisper ante el silencio repite la pista (`ia_voz_es_alucinacion()`).
 
+## Dólar (`includes/dolar.php`)
+
+- Las conversiones ARS/USD usan la cotización **guardada del mes de cada
+  movimiento** (`tambo_dolar_mes`); sin la de ese mes, la última guardada. El
+  recuadro del panel sólo muestra el mayorista del día (lo trae el navegador).
+- `dolar_referencia()` llama a `dolar_sincronizar_hoy()`: guarda el mayorista
+  del día en el mes en curso, una vez por día y por sesión (antes sólo lo hacía
+  `cron/get_dolar.php`, y sin el cron el mes quedaba vacío). Lo cargado a mano
+  (`fuente = 'manual'`, en Alquileres) nunca se pisa.
+
 ## Trampas de la base
 
 - **Colaciones mezcladas en producción** (`1267 Illegal mix of collations`):

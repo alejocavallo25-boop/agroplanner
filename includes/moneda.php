@@ -73,6 +73,9 @@ function moneda_tasas(PDO $pdo, int $usuario_id): array {
     if ($cache !== null) return $cache;
 
     dolar_asegurar_tabla($pdo);
+    // Primero la referencia: guarda el dólar del día si hace falta, y así las
+    // tasas que se leen abajo ya lo traen.
+    $respaldo = dolar_referencia($pdo, $usuario_id)['valor'];
     $tasas = [];
     try {
         $st = $pdo->prepare("SELECT mes, dolar_mayorista FROM tambo_dolar_mes WHERE usuario_id = ?");
@@ -84,7 +87,7 @@ function moneda_tasas(PDO $pdo, int $usuario_id): array {
         // Sin tabla se sigue con el de referencia; no es motivo para tirar la página.
     }
 
-    $cache = ['tasas' => $tasas, 'respaldo' => dolar_referencia($pdo, $usuario_id)['valor']];
+    $cache = ['tasas' => $tasas, 'respaldo' => $respaldo];
     return $cache;
 }
 

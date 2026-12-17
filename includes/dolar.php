@@ -83,6 +83,7 @@ function dolar_del_mes(PDO $pdo, int $usuario_id, string $mes): ?array
  */
 function dolar_referencia(PDO $pdo, int $usuario_id): array
 {
+    dolar_sincronizar_hoy($pdo, $usuario_id);
     $stmt = $pdo->prepare("
         SELECT mes, dolar_mayorista, fuente
         FROM tambo_dolar_mes
@@ -108,6 +109,66 @@ function dolar_referencia(PDO $pdo, int $usuario_id): array
         'estimado' => true,
         'mes'      => null,
     ];
+}
+
+/**
+ * Guarda el mayorista del día en el mes en curso, una vez por día y por sesión.
+ *
+ * El panel MUESTRA el mayorista del día (lo trae el navegador de la API), pero
+ * las conversiones ARS/USD usan el GUARDADO de cada mes. Ese lo guardaba sólo el
+ * cron (cron/get_dolar.php); sin el cron programado, el mes en curso quedaba sin
+ * cotización y se convertía con la última guardada (o con 1000 fijo): el número
+ * de los botones no era el dólar que se veía arriba. Ahora lo que se trae se
+ * guarda. Un valor cargado a mano nunca se pisa (dolar_guardar()).
+ *
+ * Es una llamada HTTP en el camino de una pantalla: corre a lo sumo una vez por
+ * día por sesión (si falla, se reintenta a la hora siguiente), con timeout corto,
+ * y si la API no contesta se sigue con lo guardado.
+ */
+function dolar_sincronizar_hoy(PDO $pdo, int $usuario_id): void
+{
+    static $hecho = false;
+    if ($hecho || $usuario_id <= 0 || defined('RUNNING_AS_CRON') || !function_exists('curl_init')) return;
+    $hecho = true;
+
+    // El mes argentino: el servidor corre en UTC.
+    $ahora = new DateTime('now', new DateTimeZone('America/Argentina/Cordoba'));
+    $marca = $usuario_id . '|' . $ahora->format('Y-m-d');
+    $sesion = session_status() === PHP_SESSION_ACTIVE;
+    if ($sesion && in_array($_SESSION['dolar_sync'] ?? '', [$marca, $marca . '|' . $ahora->format('H')], true)) return;
+
+    $mes = $ahora->format('Y-m');
+    try {
+        dolar_asegurar_tabla($pdo);
+        $existente = dolar_del_mes($pdo, $usuario_id, $mes);
+        if ($existente && $existente['fuente'] === 'manual') {
+            if ($sesion) $_SESSION['dolar_sync'] = $marca;
+            return;
+        }
+
+        $ch = curl_init('https://dolarapi.com/v1/dolares/mayorista');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 4,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_HTTPHEADER     => ['Accept: application/json'],
+            CURLOPT_USERAGENT      => 'AgroPlanner/1.0',
+        ]);
+        $cuerpo = curl_exec($ch);
+        $codigo = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        unset($ch);
+
+        $datos = ($cuerpo !== false && $codigo === 200) ? json_decode((string)$cuerpo, true) : null;
+        $valor = is_array($datos) ? (float)($datos['venta'] ?? 0) : 0.0;
+        if ($valor > 0) {
+            dolar_guardar($pdo, $usuario_id, $mes, $valor, 'api');
+            if ($sesion) $_SESSION['dolar_sync'] = $marca;
+        } elseif ($sesion) {
+            $_SESSION['dolar_sync'] = $marca . '|' . $ahora->format('H');   // reintentar en otra hora
+        }
+    } catch (Throwable $e) {
+        error_log('[dolar] sincronizar: ' . $e->getMessage());
+    }
 }
 
 /**
