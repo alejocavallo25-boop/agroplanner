@@ -52,12 +52,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $cultivo_new  = trim($_POST['cultivo_actual'] ?? '');
 
         // Sólo los lotes que son de esta cuenta: un id ajeno se descarta.
+        // Se guarda cómo estaba cada lote: hace falta para saber si es una corrección.
         $propios = [];
+        $antes = [];
         if ($pedidos) {
-            $st = $pdo->prepare("SELECT id FROM lotes WHERE usuario_id = ? AND id IN (" . implode(',', array_fill(0, count($pedidos), '?')) . ")");
+            $st = $pdo->prepare("SELECT id, campania, cultivo_actual FROM lotes WHERE usuario_id = ? AND id IN (" . implode(',', array_fill(0, count($pedidos), '?')) . ")");
             $st->execute(array_merge([$usuario_id], $pedidos));
-            $propios = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+            foreach ($st->fetchAll() as $r) {
+                $propios[] = (int)$r['id'];
+                $antes[(int)$r['id']] = $r;
+            }
         }
+        /* Misma campaña con otro cultivo: el formulario pregunta si es corregir un
+           cultivo mal cargado (se pasa lo cargado al nuevo) o un doble cultivo
+           (no se toca nada). Sin respuesta, se trata como doble cultivo. */
+        $corregir = ($_POST['corregir'] ?? '') === '1';
+        $movidos = ['gastos' => 0, 'entregas' => 0, 'lotes' => 0];
 
         if (!$propios) {
             set_flash('error', 'Elegí al menos un lote.');
@@ -71,12 +81,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     // Registrar el cultivo canónico (find-or-create) si hay datos válidos.
                     if ($campania_new && $cultivo_new) {
                         cultivo_resolve($pdo, $usuario_id, $lote_id, $cultivo_new, $campania_new);
+                        if ($corregir) {
+                            // Los cultivos equivocados: el que tenía el lote en esta campaña y
+                            // los que quedaron activos de correcciones anteriores.
+                            $viejos = [];
+                            if ((string)($antes[$lote_id]['campania'] ?? '') === $campania_new) {
+                                $viejos[] = trim((string)($antes[$lote_id]['cultivo_actual'] ?? ''));
+                            }
+                            $stV = $pdo->prepare("SELECT nombre FROM cultivos WHERE usuario_id = ? AND lote_id = ? AND ciclo = ? AND estado = 'activo'");
+                            $stV->execute([$usuario_id, $lote_id, $campania_new]);
+                            $viejos = array_merge($viejos, $stV->fetchAll(PDO::FETCH_COLUMN));
+                            $viejos = array_unique(array_filter(array_map('trim', $viejos), fn($v) => $v !== '' && $v !== $cultivo_new));
+                            foreach ($viejos as $viejo) {
+                                $m = cultivo_corregir($pdo, $usuario_id, $lote_id, $campania_new, $viejo, $cultivo_new);
+                                $movidos['gastos']   += $m['gastos'];
+                                $movidos['entregas'] += $m['entregas'];
+                            }
+                            if ($viejos) $movidos['lotes']++;
+                        }
                     }
                 }
                 $pdo->commit();
                 $n = count($propios);
-                set_flash('success', 'Campaña ' . trim("$campania_new · $cultivo_new", ' ·') . ' asignada a '
-                                   . ($n === 1 ? '1 lote.' : "$n lotes."));
+                $msg = 'Campaña ' . trim("$campania_new · $cultivo_new", ' ·') . ' asignada a '
+                     . ($n === 1 ? '1 lote.' : "$n lotes.");
+                if ($movidos['lotes']) {
+                    $msg .= ' Cultivo corregido: ' . $movidos['gastos'] . ' gasto(s) y '
+                          . $movidos['entregas'] . ' entrega(s) pasaron a ' . $cultivo_new . '.';
+                }
+                set_flash('success', $msg);
             } catch (Throwable $e) {
                 $pdo->rollBack();
                 error_log('[lotes] set_campania: ' . $e->getMessage());
@@ -89,6 +122,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 }
 
 $lotes = $controller->getAllLotes();
+
+/* Cultivos activos de cada lote por campaña (más el actual del lote): el modal de
+   campaña los usa para preguntar si un cambio de cultivo es una corrección. */
+$cultivos_activos = [];
+$stCA = $pdo->prepare("SELECT lote_id, ciclo, nombre FROM cultivos WHERE usuario_id = ? AND estado = 'activo'");
+$stCA->execute([$usuario_id]);
+foreach ($stCA->fetchAll() as $r) {
+    $cultivos_activos[(int)$r['lote_id']][(string)$r['ciclo']][] = (string)$r['nombre'];
+}
+foreach ($lotes as $l) {
+    if (!empty($l['campania']) && !empty($l['cultivo_actual'])) {
+        $cultivos_activos[(int)$l['id']][(string)$l['campania']][] = (string)$l['cultivo_actual'];
+    }
+}
 $con_notas = lote_notas_lista($pdo);
 $notas_lote = lote_notas_por_lote($pdo, $usuario_id);
 require_once 'includes/header.php';
@@ -905,7 +952,8 @@ $lotes_json = json_encode(array_values(array_map(function($l) {
                 <?php endif; ?>
                 <div class="cl-lista" id="campLotes">
                     <?php foreach ($lotes as $l): ?>
-                    <label class="cl-fila" data-nombre="<?= htmlspecialchars(mb_strtolower($l['nombre'])) ?>" data-activa="<?= !empty($l['campania']) ? '1' : '' ?>">
+                    <label class="cl-fila" data-nombre="<?= htmlspecialchars(mb_strtolower($l['nombre'])) ?>" data-activa="<?= !empty($l['campania']) ? '1' : '' ?>"
+                        data-cultivos="<?= htmlspecialchars(json_encode($cultivos_activos[(int)$l['id']] ?? new stdClass(), JSON_UNESCAPED_UNICODE)) ?>">
                         <input type="checkbox" name="lote_ids[]" value="<?= (int)$l['id'] ?>" onchange="campResumir()">
                         <span class="cl-txt">
                             <b><?= htmlspecialchars($l['nombre']) ?></b>
@@ -921,7 +969,7 @@ $lotes_json = json_encode(array_values(array_map(function($l) {
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
                 <div style="display:flex; flex-direction:column; gap:5px;">
                     <label for="campInput">Año de Campaña</label>
-                    <select name="campania" id="campInput" required
+                    <select name="campania" id="campInput" required onchange="campResumir()"
                         style="padding:10px; border-radius:6px; border:1px solid var(--border); background:var(--input-bg); color:var(--text-primary);">
                         <option value="">-- Seleccionar --</option>
                         <?php
@@ -950,7 +998,7 @@ $lotes_json = json_encode(array_values(array_map(function($l) {
                 </div>
                 <div style="display:flex; flex-direction:column; gap:5px;">
                     <label for="campCultivo">Cultivo</label>
-                    <select name="cultivo_actual" id="campCultivo" required
+                    <select name="cultivo_actual" id="campCultivo" required onchange="campResumir()"
                         style="padding:10px; border-radius:6px; border:1px solid var(--border); background:var(--input-bg); color:var(--text-primary);">
                         <option value="">-- Seleccionar --</option>
                         <option value="Soja (1ra)">Soja (1ra)</option>
@@ -964,6 +1012,20 @@ $lotes_json = json_encode(array_values(array_map(function($l) {
                         <option value="Maní">Maní</option>
                     </select>
                 </div>
+            </div>
+
+            <?php /* Misma campaña con otro cultivo: ¿corrección o doble cultivo?
+                     Corregir pasa lo cargado al cultivo nuevo (cultivo_corregir()). */ ?>
+            <div id="campCorregirWrap" style="border:1px solid var(--border); border-radius:8px; padding:10px 12px; display:none; flex-direction:column; gap:8px;">
+                <span id="campCorregirTxt" style="font-size:0.88rem;"></span>
+                <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;">
+                    <input type="radio" name="corregir" value="1" style="margin-top:3px;">
+                    <span><b>Corregir el cultivo</b><br><small style="color:var(--text-muted);">Estaba mal cargado: los gastos, entregas y alquileres de esta campaña pasan al cultivo nuevo.</small></span>
+                </label>
+                <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;">
+                    <input type="radio" name="corregir" value="0" style="margin-top:3px;">
+                    <span><b>Es un segundo cultivo</b><br><small style="color:var(--text-muted);">Doble cultivo (ej.: trigo y soja de 2da): lo cargado queda como está.</small></span>
+                </label>
             </div>
 
             <p style="font-size:0.82rem; color:var(--text-muted); margin:0;">
@@ -999,6 +1061,7 @@ $lotes_json = json_encode(array_values(array_map(function($l) {
 function abrirModalCampania(loteId = null) {
     document.getElementById('campInput').value     = '';
     document.getElementById('campCultivo').value   = '';
+    document.querySelectorAll('#campCorregirWrap input[name=corregir]').forEach(r => r.checked = false);
     // Si se abre desde un lote puntual, ése viene tildado; si no, ninguno.
     document.querySelectorAll('#campLotes input[type=checkbox]').forEach(c => c.checked = loteId !== null && c.value == loteId);
     const buscar = document.getElementById('campBuscar');
@@ -1035,6 +1098,33 @@ function campResumir() {
     document.getElementById('campResumen').textContent = !elegidos.length ? 'Ningún lote elegido'
         : elegidos.length + (elegidos.length === 1 ? ' lote elegido' : ' lotes elegidos')
           + (conActiva ? ' · ' + conActiva + ' ya ' + (conActiva === 1 ? 'tiene' : 'tienen') + ' una campaña activa y se la vas a cambiar' : '');
+
+    // Misma campaña con otro cultivo: preguntar si es corrección o doble cultivo.
+    const cambian = campCambiaCultivo();
+    const wrap = document.getElementById('campCorregirWrap');
+    wrap.style.display = cambian.length ? 'flex' : 'none';
+    if (cambian.length) {
+        const camp = document.getElementById('campInput').value;
+        const nuevo = document.getElementById('campCultivo').value;
+        const det = cambian.map(f => f.querySelector('.cl-txt b').textContent + ' (' + campOtros(f, camp, nuevo).join(', ') + ')').join('; ');
+        document.getElementById('campCorregirTxt').textContent =
+            (cambian.length === 1 ? 'Este lote ya tiene' : 'Estos lotes ya tienen') + ' la campaña ' + camp
+            + ' con otro cultivo: ' + det + '. ¿Lo cambiás a ' + nuevo + ' porque estaba mal cargado?';
+    }
+}
+
+// Otros cultivos activos del lote en esa campaña (sin el elegido).
+function campOtros(fila, camp, nuevo) {
+    let mapa = {};
+    try { mapa = JSON.parse(fila.dataset.cultivos || '{}'); } catch (e) {}
+    return [...new Set((mapa[camp] || []).filter(c => c && c !== nuevo))];
+}
+// Lotes elegidos que ya tienen la campaña elegida, pero con otro cultivo.
+function campCambiaCultivo() {
+    const camp = document.getElementById('campInput').value;
+    const nuevo = document.getElementById('campCultivo').value;
+    if (!camp || !nuevo) return [];
+    return campFilas().filter(f => f.querySelector('input').checked && campOtros(f, camp, nuevo).length);
 }
 
 /* Antes de guardar: al menos un lote, y si alguno ya tenía campaña activa, que
@@ -1042,7 +1132,13 @@ function campResumir() {
 function enviarCampania(form) {
     const elegidos = campFilas().filter(f => f.querySelector('input').checked);
     if (!elegidos.length) { alert('Elegí al menos un lote.'); return false; }
-    const conActiva = elegidos.filter(f => f.dataset.activa).length;
+    const cambian = campCambiaCultivo();
+    if (cambian.length && !form.querySelector('input[name=corregir]:checked')) {
+        alert('Elegí si estás corrigiendo el cultivo o si es un segundo cultivo.');
+        return false;
+    }
+    // Los que se corrigen ya se respondieron arriba: el aviso es por los demás.
+    const conActiva = elegidos.filter(f => f.dataset.activa && !cambian.includes(f)).length;
     if (conActiva && !confirm(conActiva + (conActiva === 1 ? ' de los lotes elegidos ya tiene' : ' de los lotes elegidos ya tienen')
         + ' una campaña activa. Se la vas a cambiar por la nueva. ¿Seguir?')) return false;
     const b = form.querySelector('button[type=submit]');

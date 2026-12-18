@@ -134,6 +134,16 @@ consulta filtra por `usuario_id` de la sesión.
   DECIMAL(14,4): por tonelada sólo entra 1 decimal, por eso el campo es
   `step=0.1`. Más decimales pide migrar la columna (y el `ingreso_total` generado).
 
+## Campaña y cultivo del lote (`lotes.php`, "Nueva campaña")
+
+- El cultivo vive en dos lados: `lotes.cultivo_actual` y las filas `activo` de
+  `cultivos`; gastos, entregas y alquileres apuntan a `cultivos.id`.
+- Misma campaña con otro cultivo: el modal pregunta **corregir** (mal cargado →
+  `cultivo_corregir()` pasa gastos/entregas/alquileres de esa campaña al nuevo y
+  borra la fila vieja) o **doble cultivo** (no toca nada). Antes sólo cambiaba
+  el lote y el cultivo viejo "volvía" en gastos, panel y reportes. También
+  detecta filas activas viejas, para arreglar correcciones hechas antes.
+
 ## Notas del lote (`includes/lote_notas.php`)
 
 - Libreta por lote en `lotes.php` (tabla `lote_notas`): fecha, texto y la
